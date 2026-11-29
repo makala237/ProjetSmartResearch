@@ -909,14 +909,14 @@ def _hydrate_project_media_from_blob(project: ProtocolProject) -> None:
                 img.local_path = str(resolved)
     cover = getattr(project, "cover", None)
     if cover is not None:
-        if getattr(cover, "logo_path", None):
-            r1 = _ensure_local_or_blob(project.project_id, cover.logo_path)
+        if getattr(cover, "university_logo_path", None):
+            r1 = _ensure_local_or_blob(project.project_id, cover.university_logo_path)
             if r1 is not None:
-                cover.logo_path = str(r1)
-        if getattr(cover, "secondary_logo_path", None):
-            r2 = _ensure_local_or_blob(project.project_id, cover.secondary_logo_path)
+                cover.university_logo_path = str(r1)
+        if getattr(cover, "faculty_logo_path", None):
+            r2 = _ensure_local_or_blob(project.project_id, cover.faculty_logo_path)
             if r2 is not None:
-                cover.secondary_logo_path = str(r2)
+                cover.faculty_logo_path = str(r2)
 
 
 def _delete_local_and_blob(project_id: str, local_path: Optional[Path]) -> None:
