@@ -900,6 +900,25 @@ def _ensure_local_or_blob(project_id: str, path_str: Optional[str]) -> Optional[
     return None
 
 
+def _hydrate_project_media_from_blob(project: ProtocolProject) -> None:
+    """Ensure all project images and cover logos exist locally on disk (fetching from GCS if needed) before export."""
+    for img in getattr(project, "images", None) or []:
+        if img.local_path:
+            resolved = _ensure_local_or_blob(project.project_id, img.local_path)
+            if resolved is not None:
+                img.local_path = str(resolved)
+    cover = getattr(project, "cover", None)
+    if cover is not None:
+        if getattr(cover, "logo_path", None):
+            r1 = _ensure_local_or_blob(project.project_id, cover.logo_path)
+            if r1 is not None:
+                cover.logo_path = str(r1)
+        if getattr(cover, "secondary_logo_path", None):
+            r2 = _ensure_local_or_blob(project.project_id, cover.secondary_logo_path)
+            if r2 is not None:
+                cover.secondary_logo_path = str(r2)
+
+
 def _delete_local_and_blob(project_id: str, local_path: Optional[Path]) -> None:
     if not local_path:
         return
@@ -3165,6 +3184,7 @@ def export_docx(
     if payload is not None and payload.formatting is not None:
         project.formatting = payload.formatting
 
+    _hydrate_project_media_from_blob(project)
     out_path = settings.storage_dir / "exports" / f"{project.project_id}_protocole.docx"
     compile_protocol_docx(project, out_path)
     toc_depth = int(getattr(project.formatting, "toc_depth", 2) or 2)
@@ -3203,6 +3223,7 @@ def export_pdf(
     if payload is not None and payload.formatting is not None:
         project.formatting = payload.formatting
 
+    _hydrate_project_media_from_blob(project)
     out_path = settings.storage_dir / "exports" / f"{project.project_id}_protocole.pdf"
     try:
         compile_protocol_pdf(project, out_path)
