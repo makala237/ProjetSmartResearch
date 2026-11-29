@@ -2769,11 +2769,16 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
                 align=WD_ALIGN_PARAGRAPH.CENTER,
                 keep_with_next_override=True,
             )
+            tbl_headers = list(ct.headers or [])
+            tbl_rows = list(ct.rows or [])
+            if not tbl_headers and tbl_rows:
+                tbl_headers = list(tbl_rows[0])
+                tbl_rows = tbl_rows[1:]
             c_after = _insert_table_after(
                 doc,
                 c_cap,
-                ct.headers,
-                ct.rows,
+                tbl_headers,
+                tbl_rows,
                 fmt,
                 keep_with_caption_below=False,
             )
@@ -3273,6 +3278,24 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
                     c_img.paragraph_format.keep_with_next = True
 
                 clean_img_title = clean_caption_title(img.title, labels["figure_seq"]) or img.title
+                raw_caption = (img.caption or "").strip()
+                show_extra_caption = False
+                if raw_caption:
+                    norm_t = re.sub(r"[^a-z0-9à-ÿ]+", " ", clean_img_title.lower()).strip()
+                    clean_cap = clean_caption_title(raw_caption, labels["figure_seq"]) or raw_caption
+                    norm_c = re.sub(r"[^a-z0-9à-ÿ]+", " ", clean_cap.lower()).strip()
+                    t_words = set(norm_t.split())
+                    c_words = set(norm_c.split())
+                    overlap = (len(t_words & c_words) / max(len(t_words | c_words), 1)) if (t_words or c_words) else 1.0
+                    is_dup = (
+                        not norm_c
+                        or norm_c == norm_t
+                        or norm_c.startswith(norm_t)
+                        or norm_t.startswith(norm_c)
+                        or overlap >= 0.70
+                    )
+                    if not is_dup:
+                        show_extra_caption = True
                 c_img = _insert_caption_with_seq(
                     doc,
                     c_img,
@@ -3285,12 +3308,12 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
                     bold=True,
                     italic=False,
                     align=WD_ALIGN_PARAGRAPH.CENTER,
-                    keep_with_next_override=bool(img.caption and img.caption.strip()),
+                    keep_with_next_override=show_extra_caption,
                 )
-                if img.caption and img.caption.strip():
+                if show_extra_caption:
                     c_img = insert_after(
                         c_img,
-                        img.caption.strip(),
+                        raw_caption,
                         italic=True,
                         size_pt=8,
                         align_override=WD_ALIGN_PARAGRAPH.CENTER,

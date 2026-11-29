@@ -328,7 +328,9 @@ def _derive_french_short_title(img: ImageAsset, pmcid: Optional[str] = None) -> 
     cleaned = _clean_caption_title(img.title, "Figure")
     is_only_pmc = bool(re.fullmatch(r"\(?PMC\d+\)?", cleaned or "", flags=re.IGNORECASE))
     if cleaned and not is_only_pmc and len(cleaned) >= 6:
-        return cleaned[:130]
+        if len(cleaned) <= 220:
+            return cleaned
+        return cleaned[:217].rsplit(" ", 1)[0].rstrip(" ,;:-") + "..."
 
     cap = re.sub(r"\s+", " ", (img.caption or "").replace("\xa0", " ")).strip()
     if cap:
