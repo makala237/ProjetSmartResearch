@@ -179,8 +179,10 @@ def build_cover_header_lines(
     include_department: bool = True,
 ) -> Tuple[List[Tuple[str, float, bool, bool]], List[Tuple[str, float, bool, bool]]]:
     """Build bilingual header lines for Word cover page with editable tiers 3-5 & optional contact tiers."""
-    dept_fr = _strip_dept_prefix(cover.department_fr, is_french=True)
-    dept_en = _strip_dept_prefix(cover.department_en, is_french=False)
+    has_department = bool((cover.department_fr or "").strip() or (cover.department_en or "").strip())
+    show_dept = bool(include_department and has_department)
+    dept_fr = _strip_dept_prefix(cover.department_fr, is_french=True) if show_dept else ""
+    dept_en = _strip_dept_prefix(cover.department_en, is_french=False) if show_dept else ""
 
     uni_fr = (getattr(cover, "university_fr", "") or "UNIVERSITÉ DE YAOUNDÉ I").strip().upper()
     uni_en = (getattr(cover, "university_en", "") or "THE UNIVERSITY OF YAOUNDÉ I").strip().upper()
@@ -217,18 +219,20 @@ def build_cover_header_lines(
         [
             ("**************", sz_star, False, False),
             (fac_fr, sz_fac, True, False),
-            ("**************", sz_star, False, False),
         ]
     )
-    if include_department:
+    if show_dept:
         left_lines.extend(
             [
+                ("**************", sz_star, False, False),
                 ("DÉPARTEMENT DE", sz_main, True, False),
                 (dept_fr, sz_main, True, False),
             ]
         )
         if fac_fr_contacts:
             left_lines.append(("**************", sz_star, False, False))
+    elif fac_fr_contacts:
+        left_lines.append(("**************", sz_star, False, False))
     for c_line in fac_fr_contacts:
         left_lines.append((c_line, sz_contact, False, False))
 
@@ -246,18 +250,20 @@ def build_cover_header_lines(
         [
             ("************", sz_star, False, False),
             (fac_en, sz_fac, True, False),
-            ("************", sz_star, False, False),
         ]
     )
-    if include_department:
+    if show_dept:
         right_lines.extend(
             [
+                ("************", sz_star, False, False),
                 ("DEPARTMENT OF", sz_main, True, False),
                 (dept_en, sz_main, True, False),
             ]
         )
         if fac_en_contacts:
             right_lines.append(("************", sz_star, False, False))
+    elif fac_en_contacts:
+        right_lines.append(("************", sz_star, False, False))
     for c_line in fac_en_contacts:
         right_lines.append((c_line, sz_contact, False, False))
 
@@ -584,8 +590,10 @@ def build_fmsb_cover_page(
     # 2. Condense lateral headers & enlarge UY1/FMSB logo(s) in center
     lang = normalize_lang(getattr(project, "language", "fr"))
     labels = get_doc_labels(lang)
+    has_dept_text = bool((project.cover.department_fr or "").strip() or (project.cover.department_en or "").strip())
     dept_above_title = (
-        getattr(fmt, "cover_department_layout", "header_columns") == "above_title"
+        has_dept_text
+        and getattr(fmt, "cover_department_layout", "header_columns") == "above_title"
     )
     extra_header_lines = _rebuild_bilingual_header_table(
         doc,

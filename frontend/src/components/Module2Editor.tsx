@@ -1705,9 +1705,11 @@ export function Module2Editor({
                             ))}
                             <div className="text-[8px]">**************</div>
                             <div>{ch.facultyFr}</div>
-                            <div className="text-[8px]">**************</div>
-                            {!deptAboveTitle && (
-                              <div className="mt-0.5">DÉPARTEMENT DE {ch.departmentFr}</div>
+                            {!deptAboveTitle && (project.cover.department_fr?.trim() || project.cover.department_en?.trim()) && (
+                              <>
+                                <div className="text-[8px]">**************</div>
+                                <div className="mt-0.5">DÉPARTEMENT DE {ch.departmentFr}</div>
+                              </>
                             )}
                             {ch.facultyContactsFr.length > 0 && (
                               <>
@@ -1748,9 +1750,11 @@ export function Module2Editor({
                             ))}
                             <div className="text-[8px]">************</div>
                             <div>{ch.facultyEn}</div>
-                            <div className="text-[8px]">************</div>
-                            {!deptAboveTitle && (
-                              <div className="mt-0.5">DEPARTMENT OF {ch.departmentEn}</div>
+                            {!deptAboveTitle && (project.cover.department_fr?.trim() || project.cover.department_en?.trim()) && (
+                              <>
+                                <div className="text-[8px]">************</div>
+                                <div className="mt-0.5">DEPARTMENT OF {ch.departmentEn}</div>
+                              </>
                             )}
                             {ch.facultyContactsEn.length > 0 && (
                               <>
