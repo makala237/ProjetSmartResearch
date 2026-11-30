@@ -170,6 +170,7 @@ def is_duplicate_heading(candidate: str, references: List[str]) -> bool:
     if re.match(r"^(?:chapitre|chapter)\s+[ivx1-9]+\b", cand_raw):
         return True
     cand_no_num = re.sub(r"^(?:\d+|[ivx]+)(?:\.\d+)*\s*[:.)\-–]*\s*", "", cand_raw).strip()
+    has_sub_num = bool(re.match(r"^(?:\d+|[ivx]+)\.\d+\.\d+", cand_raw))
     legacy_redundant_titles = (
         "introduction",
         "introduction generale",
@@ -187,7 +188,7 @@ def is_duplicate_heading(candidate: str, references: List[str]) -> bool:
         "interet de la recherche",
         "liste des variables",
     )
-    if cand_raw in legacy_redundant_titles or cand_no_num in legacy_redundant_titles:
+    if cand_raw in legacy_redundant_titles or (not has_sub_num and cand_no_num in legacy_redundant_titles):
         return True
 
     norm_cand = normalize_for_dedup(candidate)
@@ -202,7 +203,7 @@ def is_duplicate_heading(candidate: str, references: List[str]) -> bool:
             continue
         if norm_cand == norm_ref:
             return True
-        if len(norm_cand) >= 8 and len(norm_ref) >= 8:
+        if not has_sub_num and len(norm_cand) >= 8 and len(norm_ref) >= 8:
             if norm_cand in norm_ref or norm_ref in norm_cand:
                 return True
     return False
@@ -662,21 +663,27 @@ def _build_layout_blocks(
                 )
             )
 
-        # Level-2 section heading flows continuously after previous section (no artificial +1 page!)
-        blocks.append(
-            LayoutBlock(
-                block_id=next_id("sec"),
-                kind="heading_2",
-                section_id=spec.id,
-                title=spec.title,
-                toc_level=2,
-                stream="arabic",
-                estimated_height_pt=_measure_paragraph_height_pt(
-                    spec.title, body_pt + 1.0, spacing, usable_width_pt, space_after_pt=6.0
-                ),
-                keep_with_next=True,
-            )
+        ch_title_for_dedup = (spec.chapter_title or "").strip() or chap_titles.get(spec.chapter_id, spec.chapter_id)
+        skip_sec_h2 = bool(
+            normalize_for_dedup(spec.title)
+            and normalize_for_dedup(spec.title) == normalize_for_dedup(ch_title_for_dedup)
         )
+        # Level-2 section heading flows continuously after previous section (no artificial +1 page!)
+        if not skip_sec_h2:
+            blocks.append(
+                LayoutBlock(
+                    block_id=next_id("sec"),
+                    kind="heading_2",
+                    section_id=spec.id,
+                    title=spec.title,
+                    toc_level=2,
+                    stream="arabic",
+                    estimated_height_pt=_measure_paragraph_height_pt(
+                        spec.title, body_pt + 1.0, spacing, usable_width_pt, space_after_pt=6.0
+                    ),
+                    keep_with_next=True,
+                )
+            )
 
         sec_state = project.sections.get(spec.id)
         ch_title_ref = (spec.chapter_title or "").strip().upper() or chap_titles.get(spec.chapter_id, spec.chapter_id.upper())
@@ -704,19 +711,23 @@ def _build_layout_blocks(
         else:
             for item_kind, payload in rich_items:
                 if item_kind == "heading":
-                    _, raw_h = payload
+                    h_lvl, raw_h = payload
                     clean_h = clean_heading_text(raw_h)
                     if not clean_h or is_duplicate_heading(
                         clean_h, [spec.title, spec.chapter_title, ch_title_ref]
                     ):
                         continue
+                    is_true_toc_l3 = (
+                        not clean_h.endswith(":")
+                        and (h_lvl > 0 or bool(_IMPLICIT_SUBHEADING_RE.match(clean_h)))
+                    )
                     blocks.append(
                         LayoutBlock(
                             block_id=next_id("sub"),
                             kind="heading_3",
                             section_id=spec.id,
                             title=clean_h,
-                            toc_level=3,
+                            toc_level=3 if is_true_toc_l3 else 0,
                             stream="arabic",
                             estimated_height_pt=_measure_paragraph_height_pt(
                                 clean_h, body_pt, spacing, usable_width_pt, space_after_pt=6.0
@@ -859,17 +870,26 @@ def _build_layout_blocks(
                 figure_idx += 1
 
     # 3. References (grand framed title centered on its own page -> bibliography starts next page)
+    custom_ref_ch = next(
+        ((sp.chapter_title or "").strip().upper() for sp in localized_canvas if sp.chapter_id == "references" and (sp.chapter_title or "").strip()),
+        chap_titles["references"],
+    )
+    custom_ann_ch = next(
+        ((sp.chapter_title or "").strip().upper() for sp in localized_canvas if sp.chapter_id == "annexes" and (sp.chapter_title or "").strip()),
+        chap_titles["annexes"],
+    )
+    has_iv_ref = bool(re.search(r"\b(?:chapitre|chapter)\s+iv\b", custom_ref_ch, re.IGNORECASE))
     ref_bib_title = (
-        "IV. Bibliography (Vancouver Style)"
+        ("IV. Bibliography (Vancouver Style)" if has_iv_ref else "Bibliography (Vancouver Style)")
         if lang == "en"
-        else "IV. Références bibliographiques (Système Vancouver)"
+        else ("IV. Références bibliographiques (Système Vancouver)" if has_iv_ref else "Références bibliographiques (Système Vancouver)")
     )
     blocks.append(
         LayoutBlock(
             block_id=next_id("chap"),
             kind="grand_title_frame",
             section_id="references",
-            title=chap_titles["references"],
+            title=custom_ref_ch,
             toc_level=1,
             stream="arabic",
             estimated_height_pt=usable_height_pt,
@@ -885,7 +905,7 @@ def _build_layout_blocks(
             kind="heading_2",
             section_id="references",
             title=ref_bib_title,
-            toc_level=2,
+            toc_level=2 if has_iv_ref else 0,
             stream="arabic",
             estimated_height_pt=_measure_paragraph_height_pt(
                 ref_bib_title, body_pt + 1.0, spacing, usable_width_pt
@@ -980,7 +1000,7 @@ def _build_layout_blocks(
             block_id=next_id("chap"),
             kind="grand_title_frame",
             section_id="annexes",
-            title=chap_titles["annexes"],
+            title=custom_ann_ch,
             toc_level=1,
             stream="arabic",
             estimated_height_pt=usable_height_pt,

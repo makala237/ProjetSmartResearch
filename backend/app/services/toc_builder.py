@@ -229,7 +229,13 @@ def extract_word_toc_entries_from_docx(
                         "LIST OF FIGURES",
                     )
                 )
-                is_chap_l1 = bool(re.match(r"^(?:CHAPITRE|CHAPTER)\s+[IVX]+\b", title, re.IGNORECASE))
+                is_chap_l1 = bool(
+                    re.match(
+                        r"^(?:(?:CHAPITRE|CHAPTER)\s+[IVX]+\b|INTRODUCTION\b|R[ÉE]F[ÉE]RENCES\b|REFERENCES\b|ANNEXES\b|APPENDICES\b)",
+                        title,
+                        re.IGNORECASE,
+                    )
+                )
                 if (
                     is_chap_l1
                     or is_front_l1

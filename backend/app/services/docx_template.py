@@ -41,6 +41,7 @@ from app.services.list_builder import (
 )
 from app.services.page_layout_engine import (
     FMSB_CHAPTER_TITLES,
+    clean_heading_text,
     is_duplicate_heading,
 )
 from app.services.rich_formatter import latex_to_plain_math, markdown_to_clean_html, split_math_segments
@@ -953,6 +954,79 @@ def _estimate_word_table_height_pt(
     return total_h
 
 
+def _compute_table_col_widths_dxa(
+    headers: List[str],
+    rows: List[List[str]],
+    usable_w_dxa: int,
+) -> List[int]:
+    """Compute proportional fixed column widths (dxa) so numeric/short columns stay compact and text columns don't wrap."""
+    n_cols = max(1, len(headers))
+    if n_cols == 1:
+        return [usable_w_dxa]
+
+    col_weights: List[float] = []
+    is_numeric_col: List[bool] = []
+    for ci in range(n_cols):
+        h_txt = re.sub(r"\s+", " ", str(headers[ci] or "")).strip()
+        h_low = h_txt.lower()
+        vals = [re.sub(r"[*_`\s]+", " ", str(r[ci] if ci < len(r) else "")).strip() for r in rows]
+        non_empty = [v for v in vals if v]
+
+        # Numeric / symbol / short-code heuristics
+        num_hits = sum(
+            1
+            for v in non_empty
+            if re.fullmatch(r"[\d\s.,+\-%/€$]+(?:\s*FCFA)?|[●■✓✔✗×]", v, flags=re.IGNORECASE)
+        )
+        mostly_symbol_or_short_num = bool(non_empty) and (
+            num_hits >= max(1, int(0.65 * len(non_empty)))
+        )
+        is_month_gantt = bool(
+            re.search(r"\b(?:jan|f[ée]v|mar|avr|mai|juin|juil|ao[ûu]t|sep|oct|nov|d[ée]c)\b", h_low)
+            and all(len(v) <= 3 for v in non_empty)
+        )
+        is_qty_col = h_low in ("qté", "qte", "qty", "quantité", "quantity", "n°", "#", "oui", "non", "yes", "no")
+
+        if is_month_gantt or is_qty_col or (mostly_symbol_or_short_num and max((len(v) for v in non_empty), default=0) <= 5):
+            # Compact column
+            is_numeric_col.append(True)
+            col_weights.append(max(6.0, min(14.0, len(h_txt) * 0.75)))
+        elif mostly_symbol_or_short_num or any(k in h_low for k in ("prix", "unit", "total", "fcfa", "montant", "cost", "price")):
+            is_numeric_col.append(True)
+            max_len = max([len(h_txt)] + [len(v) for v in non_empty], default=8)
+            col_weights.append(max(10.0, min(20.0, max_len * 0.9)))
+        else:
+            is_numeric_col.append(False)
+            lens = sorted(len(v) for v in non_empty) if non_empty else [len(h_txt)]
+            p85 = lens[min(len(lens) - 1, int(0.85 * len(lens)))]
+            eff_len = max(len(h_txt), p85)
+            col_weights.append(max(14.0, min(72.0, eff_len * 0.85)))
+
+    total_w = sum(col_weights) or float(n_cols)
+    min_col_dxa = max(560, min(1150, usable_w_dxa // max(n_cols + 1, 2)))
+    widths = [max(min_col_dxa, int(round(usable_w_dxa * (w / total_w)))) for w in col_weights]
+
+    # Normalize exact sum to usable_w_dxa
+    diff = usable_w_dxa - sum(widths)
+    if diff != 0:
+        # Adjust widest non-numeric (or widest overall) column
+        candidates = [i for i, num in enumerate(is_numeric_col) if not num] or list(range(n_cols))
+        target_i = max(candidates, key=lambda idx: widths[idx])
+        widths[target_i] = max(min_col_dxa, widths[target_i] + diff)
+    return widths
+
+
+def _is_numeric_or_symbol_cell(val: str) -> Optional[WD_ALIGN_PARAGRAPH]:
+    s = (val or "").strip()
+    if not s:
+        return None
+    if s in ("●", "■", "✓", "✔", "✗", "×", "Oui", "Non", "Yes", "No", "—", "-"):
+        return WD_ALIGN_PARAGRAPH.CENTER
+    if re.fullmatch(r"[\d\s.,+\-%]+(?:\s*FCFA)?", s, flags=re.IGNORECASE):
+        return WD_ALIGN_PARAGRAPH.RIGHT
+    return None
+
+
 def _insert_table_after(
     doc: Document,
     anchor_p,
@@ -977,7 +1051,39 @@ def _insert_table_after(
     safe_headers = headers if headers else ["Colonne 1"]
     tbl = doc.add_table(rows=1 + len(rows), cols=len(safe_headers))
     tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+    tbl.autofit = False
     _set_table_borders(tbl)
+
+    margin_cm = float(getattr(fmt, "margin_cm", 2.5) or 2.5)
+    usable_w_cm = max(10.0, 21.0 - 2.0 * margin_cm)
+    usable_w_dxa = int(round(usable_w_cm * 566.929))
+    col_widths_dxa = _compute_table_col_widths_dxa(safe_headers, rows, usable_w_dxa)
+
+    # Apply explicit fixed layout + tblW + tblGrid so Word and LibreOffice honor proportional widths
+    tblPr = tbl._tbl.tblPr
+    for tag in ("w:tblW", "w:tblLayout"):
+        for old in list(tblPr.findall(qn(tag))):
+            tblPr.remove(old)
+    tblPr.append(parse_xml(f'<w:tblW {nsdecls("w")} w:w="{usable_w_dxa}" w:type="dxa"/>'))
+    tblPr.append(parse_xml(f'<w:tblLayout {nsdecls("w")} w:type="fixed"/>'))
+
+    tblGrid = tbl._tbl.find(qn("w:tblGrid"))
+    if tblGrid is None:
+        tblGrid = OxmlElement("w:tblGrid")
+        tblPr.addnext(tblGrid)
+    else:
+        for old_gc in list(tblGrid.findall(qn("w:gridCol"))):
+            tblGrid.remove(old_gc)
+    for w_dxa in col_widths_dxa:
+        gc = OxmlElement("w:gridCol")
+        gc.set(qn("w:w"), str(w_dxa))
+        tblGrid.append(gc)
+
+    def _set_cell_w_dxa(cell, w_dxa: int) -> None:
+        tcPr = cell._tc.get_or_add_tcPr()
+        for old_w in list(tcPr.findall(qn("w:tcW"))):
+            tcPr.remove(old_w)
+        tcPr.append(parse_xml(f'<w:tcW {nsdecls("w")} w:w="{w_dxa}" w:type="dxa"/>'))
 
     # Keep preceding heading/caption glued to table start
     anchor_txt = "".join(t.text for t in anchor_p._p.iter(qn("w:t")) if t.text).strip()
@@ -988,7 +1094,6 @@ def _insert_table_after(
         anchor_p.paragraph_format.keep_together = True
         anchor_p.paragraph_format.keep_with_next = True
 
-    margin_cm = float(getattr(fmt, "margin_cm", 2.5) or 2.5)
     usable_h_cm = max(16.0, 29.7 - 2.0 * margin_cm)
     usable_h_pt = usable_h_cm * 28.3465 - 36.0
     est_h_pt = _estimate_word_table_height_pt(safe_headers, rows, fmt)
@@ -1003,9 +1108,10 @@ def _insert_table_after(
     accent_hex = _resolve_accent_hex(fmt)
     for ci, h_txt in enumerate(safe_headers):
         cell = tbl.rows[0].cells[ci]
+        _set_cell_w_dxa(cell, col_widths_dxa[ci])
         _set_cell_shading(cell, accent_hex)
         if use_compact:
-            _set_cell_margins(cell, top=32, bottom=32, left=70, right=70)
+            _set_cell_margins(cell, top=24, bottom=24, left=65, right=65)
         p = cell.paragraphs[0]
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p.paragraph_format.space_before = Pt(0)
@@ -1024,33 +1130,43 @@ def _insert_table_after(
         for ci in range(len(safe_headers)):
             val = row_vals[ci] if ci < len(row_vals) else ""
             cell = row_obj.cells[ci]
+            _set_cell_w_dxa(cell, col_widths_dxa[ci])
             if colored_cells and (ri, ci) in colored_cells:
                 _set_cell_shading(cell, colored_cells[(ri, ci)])
             if use_compact:
-                _set_cell_margins(cell, top=26, bottom=26, left=70, right=70)
+                _set_cell_margins(cell, top=22, bottom=22, left=65, right=65)
             p = cell.paragraphs[0]
-            p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            cell_str = str(val or "")
+            auto_align = _is_numeric_or_symbol_cell(cell_str)
+            p.alignment = auto_align if auto_align is not None else WD_ALIGN_PARAGRAPH.LEFT
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after = Pt(0 if use_compact else 2)
             p.paragraph_format.line_spacing = 1.0 if use_compact else 1.15
             if (keep_all_rows and not is_last_row) or (keep_with_caption_below and is_last_row):
                 p.paragraph_format.keep_with_next = True
             base_bold = bool(use_compact and is_last_row and ci in (0, len(safe_headers) - 1))
-            # Render inline Markdown **bold** and *italic* cleanly inside table cells
-            cell_str = str(val or "")
-            if "**" in cell_str or "*" in cell_str:
+            # Render inline Markdown **bold**, *italic*, and $math$ cleanly inside table cells
+            if "**" in cell_str or "*" in cell_str or "$" in cell_str:
                 for tok in re.split(r"(\*\*[^*]+\*\*|\*[^*]+\*)", cell_str):
                     if not tok:
                         continue
+                    tok_bold = base_bold
+                    tok_italic = False
+                    tok_txt = tok
                     if tok.startswith("**") and tok.endswith("**") and len(tok) > 4:
-                        r = p.add_run(tok[2:-2])
-                        _apply_run_font(r, fmt, size_pt=cell_size_pt, bold=True)
+                        tok_bold = True
+                        tok_txt = tok[2:-2]
                     elif tok.startswith("*") and tok.endswith("*") and len(tok) > 2:
-                        r = p.add_run(tok[1:-1])
-                        _apply_run_font(r, fmt, size_pt=cell_size_pt, bold=base_bold, italic=True)
+                        tok_italic = True
+                        tok_txt = tok[1:-1]
+                    if "$" in tok_txt:
+                        for seg_kind, seg_val in split_math_segments(tok_txt):
+                            out_val = latex_to_plain_math(seg_val) if seg_kind != "text" else seg_val
+                            r = p.add_run(out_val)
+                            _apply_run_font(r, fmt, size_pt=cell_size_pt, bold=tok_bold, italic=(tok_italic or seg_kind != "text"))
                     else:
-                        r = p.add_run(tok)
-                        _apply_run_font(r, fmt, size_pt=cell_size_pt, bold=base_bold)
+                        r = p.add_run(tok_txt)
+                        _apply_run_font(r, fmt, size_pt=cell_size_pt, bold=tok_bold, italic=tok_italic)
             else:
                 run = p.add_run(cell_str)
                 _apply_run_font(run, fmt, size_pt=cell_size_pt, bold=base_bold)
@@ -1841,7 +1957,11 @@ def _render_structured_form_in_docx(
     sid = str(ann.get("section_id") or "").lower()
     raw_title = re.sub(r"^(?:ANNEXE|APPENDIX)\s+\d+\s*[:\-–.]\s*", "", str(ann.get("title") or ""), flags=re.IGNORECASE).strip()
     is_consent = sid == "annexe_consentement" or "consent" in raw_title.lower()
-    is_notice = sid == "annexe_notice_information" or "notice" in raw_title.lower() or "information sheet" in raw_title.lower()
+    is_notice = (
+        (sid == "annexe_notice_information" and not is_consent)
+        or ("notice" in raw_title.lower() and not is_consent)
+        or ("information sheet" in raw_title.lower() and not is_consent)
+    )
 
     # 1. Official Framed Study Identification Box (without repeating the Annex heading already shown above)
     inst_line = " — ".join(x for x in (ctx.get("university_name"), ctx.get("faculty_name")) if x)
@@ -2501,22 +2621,20 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
         if intro_p._p.getparent() is not None:
             intro_p._p.getparent().remove(intro_p._p)
     elif "introduction" in active_chapter_ids and "introduction" not in anchors and "chapitre_1" in anchors:
-        intro_el = OxmlElement("w:p")
-        anchors["chapitre_1"]._p.addprevious(intro_el)
-        intro_p = doc.paragraphs[0].__class__(intro_el, anchors["chapitre_1"]._parent)
-        intro_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        intro_p.paragraph_format.page_break_before = True
-        intro_p.paragraph_format.space_before = Pt(220)
-        intro_p.paragraph_format.space_after = Pt(12)
-        r_intro = intro_p.add_run(custom_ch_titles.get("introduction") or "INTRODUCTION")
-        _apply_run_font(r_intro, fmt, size_pt=18, bold=True)
+        from copy import deepcopy
+
+        tpl_intro = anchors.get("chapitre_1")
+        cloned_intro = deepcopy(tpl_intro._p)
+        tpl_intro._p.addprevious(cloned_intro)
+        intro_p = doc.paragraphs[0].__class__(cloned_intro, tpl_intro._parent)
+        _set_anchor_box_text(intro_p, custom_ch_titles.get("introduction") or "INTRODUCTION", font_family=banner_font)
         anchors["introduction"] = intro_p
 
     # Force clean page breaks before front-matter and major chapter boxes, and center grand titles on their own page
-    for pb_key in ("toc", "abbreviations", "chapitre_1", "chapitre_2", "chapitre_3", "references", "annexes"):
+    for pb_key in ("toc", "abbreviations", "introduction", "chapitre_1", "chapitre_2", "chapitre_3", "references", "annexes"):
         if pb_key in anchors:
             anchors[pb_key].paragraph_format.page_break_before = True
-    for ch_key in ("chapitre_1", "chapitre_2", "chapitre_3", "references", "annexes"):
+    for ch_key in ("introduction", "chapitre_1", "chapitre_2", "chapitre_3", "references", "annexes"):
         if ch_key in anchors:
             _center_grand_chapter_box(anchors[ch_key], fmt)
 
@@ -2662,7 +2780,13 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
                         p_obj.paragraph_format.keep_with_next = True
                         p_obj.paragraph_format.keep_together = True
                     if is_heading and int(getattr(fmt, "toc_depth", 2) or 2) >= 3:
-                        _set_paragraph_outline(p_obj, level_zero_based=2)
+                        is_toc_subh = heading_level > 0 or (
+                            not is_bullet
+                            and bool(_IMPLICIT_SUBTITLE_RE.match(plain_para_txt))
+                            and not plain_para_txt.endswith((".", "?", "!", ";", ":"))
+                        )
+                        if is_toc_subh:
+                            _set_paragraph_outline(p_obj, level_zero_based=2)
                     if is_bullet:
                         r_bul = p_obj.add_run("• ")
                         _apply_run_font(r_bul, fmt)
@@ -2740,13 +2864,27 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
                     return sp
         return None
 
-    def render_custom_tables(sec_state, base_cursor, section_paras=None):
+    def _advance_cursor_if_needed(cur_p, inserted_tail_p, force: bool = False):
+        if inserted_tail_p is None:
+            return cur_p
+        if force or cur_p is None:
+            return inserted_tail_p
+        body_el = doc.element.body
+        if inserted_tail_p._p is cur_p._p:
+            return inserted_tail_p
+        if inserted_tail_p._p.getparent() is body_el and cur_p._p.getparent() is body_el:
+            if body_el.index(inserted_tail_p._p) > body_el.index(cur_p._p):
+                return inserted_tail_p
+        return cur_p
+
+    def render_custom_tables(sec_state, base_cursor, section_paras=None, anchor_tails=None):
         """Render any CustomTable items attached to a section and return updated cursor."""
         nonlocal table_counter
         cursor_out = base_cursor
         if not sec_state or not getattr(sec_state, "custom_tables", None):
             return cursor_out
         paras = section_paras or []
+        tails = anchor_tails if anchor_tails is not None else {}
         for ct in sec_state.custom_tables:
             if not ct.headers and not ct.rows:
                 continue
@@ -2754,7 +2892,7 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
             advance_main = True
             matched_sp = _match_paragraph_by_anchor_hint(paras, getattr(ct, "anchor_hint", ""))
             if matched_sp is not None:
-                target_c = matched_sp
+                target_c = tails.get(id(matched_sp._p), matched_sp)
                 advance_main = False
             c_cap = _insert_caption_with_seq(
                 doc,
@@ -2774,26 +2912,33 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
             if not tbl_headers and tbl_rows:
                 tbl_headers = list(tbl_rows[0])
                 tbl_rows = tbl_rows[1:]
+            t_low = (ct.title or "").lower()
+            is_compact_ct = any(k in t_low for k in ("budget", "chronogramme", "timeline", "gantt")) or (
+                len(tbl_headers) >= 6 and len(tbl_rows) <= 15
+            )
             c_after = _insert_table_after(
                 doc,
                 c_cap,
                 tbl_headers,
                 tbl_rows,
                 fmt,
+                compact=is_compact_ct,
                 keep_with_caption_below=False,
             )
             table_counter += 1
-            if advance_main:
-                cursor_out = c_after
+            if matched_sp is not None:
+                tails[id(matched_sp._p)] = c_after
+            cursor_out = _advance_cursor_if_needed(cursor_out, c_after, force=advance_main)
         return cursor_out
 
-    def render_custom_diagrams(sec_state, base_cursor, section_paras=None):
+    def render_custom_diagrams(sec_state, base_cursor, section_paras=None, anchor_tails=None):
         """Render any CustomDiagram items attached to a section (>= 12pt legibility) and return cursor."""
         nonlocal figure_counter
         cursor_out = base_cursor
         if not sec_state or not getattr(sec_state, "custom_diagrams", None):
             return cursor_out
         paras = section_paras or []
+        tails = anchor_tails if anchor_tails is not None else {}
         diag_dir = get_settings().storage_dir / "tmp_diagrams" / project.project_id
         fig_seq = labels["figure_seq"]
         for dg in sec_state.custom_diagrams:
@@ -2803,7 +2948,7 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
             advance_main = True
             matched_sp = _match_paragraph_by_anchor_hint(paras, getattr(dg, "anchor_hint", ""))
             if matched_sp is not None:
-                target_c = matched_sp
+                target_c = tails.get(id(matched_sp._p), matched_sp)
                 advance_main = False
             c_dg = target_c
             png_path = diag_dir / f"{dg.diagram_id}.png"
@@ -2858,8 +3003,9 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
                     size_pt=8,
                     align_override=WD_ALIGN_PARAGRAPH.CENTER,
                 )
-            if advance_main:
-                cursor_out = c_dg
+            if matched_sp is not None:
+                tails[id(matched_sp._p)] = c_dg
+            cursor_out = _advance_cursor_if_needed(cursor_out, c_dg, force=advance_main)
             figure_counter += 1
         return cursor_out
 
@@ -2962,13 +3108,13 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
         if chapter_id in anchors:
             # Keep master template chapter banner text synchronized with custom_canvas chapter_title
             anchor_p = anchors[chapter_id]
-            if custom_ch_title:
-                t_nodes = list(anchor_p._p.iter(qn("w:t")))
-                if t_nodes:
-                    t_nodes[0].text = custom_ch_title
-                    for extra_t in t_nodes[1:]:
-                        extra_t.text = ""
-            _set_paragraph_outline(anchor_p, 0, invisible_toc_label=ch_toc_label)
+            has_txbx = bool(anchor_p._p.xpath(".//*[local-name()='txbxContent']"))
+            if has_txbx:
+                if custom_ch_title:
+                    _set_anchor_box_text(anchor_p, ch_toc_label.upper(), font_family=banner_font)
+                _set_paragraph_outline(anchor_p, 0, invisible_toc_label=ch_toc_label)
+            else:
+                _set_paragraph_outline(anchor_p, 0)
             # Keep the framed grand chapter title alone on its own full page
             cursor = insert_page_break_after(anchor_p)
         else:
@@ -2997,14 +3143,19 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
             cursor = insert_page_break_after(ch_p)
         for spec in specs:
             sec_state = project.sections.get(spec.id)
-            cursor = insert_after(
-                cursor,
-                spec.title,
-                bold=True,
-                size_pt=fmt.body_font_size_pt + 1,
-                align_override=WD_ALIGN_PARAGRAPH.LEFT,
+            skip_sec_h2 = bool(
+                clean_heading_text(spec.title).strip().lower()
+                and clean_heading_text(spec.title).strip().lower() == clean_heading_text(ch_toc_label).strip().lower()
             )
-            _set_paragraph_outline(cursor, 1)
+            if not skip_sec_h2:
+                cursor = insert_after(
+                    cursor,
+                    spec.title,
+                    bold=True,
+                    size_pt=fmt.body_font_size_pt + 1,
+                    align_override=WD_ALIGN_PARAGRAPH.LEFT,
+                )
+                _set_paragraph_outline(cursor, 1)
             _sec_html = sec_state.content_html if sec_state else ""
             _sec_md = sec_state.content_markdown if sec_state else ""
             _auth_budget_items: List = []
@@ -3029,14 +3180,16 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
                 skip_duplicate_headings=[spec.title, spec.chapter_title, ch_toc_label],
             )
 
+            sec_anchor_tails: Dict[int, Any] = {}
+
             def _resolve_hint(hint: str, fallback_cursor):
                 matched_sp = _match_paragraph_by_anchor_hint(section_paras, hint)
                 if matched_sp is not None:
-                    return matched_sp, False
-                return fallback_cursor, True
+                    return sec_anchor_tails.get(id(matched_sp._p), matched_sp), False, matched_sp
+                return fallback_cursor, True, None
 
             # Render custom section tables (manual or AI-suggested)
-            cursor = render_custom_tables(sec_state, cursor, section_paras)
+            cursor = render_custom_tables(sec_state, cursor, section_paras, anchor_tails=sec_anchor_tails)
 
             # Render structured tables belonging to this section ONLY when no custom table replaces it
             # and the user has not deleted/suppressed the section's structured table in Module 1.
@@ -3211,7 +3364,7 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
             for img in approved_images_by_section.get(spec.id, []):
                 if not getattr(img, "local_path", None) or not Path(img.local_path).exists():
                     materialize_image_asset(project, img)
-                target_c, advance_main = _resolve_hint(getattr(img, "anchor_hint", ""), cursor)
+                target_c, advance_main, matched_img_sp = _resolve_hint(getattr(img, "anchor_hint", ""), cursor)
                 c_img = target_c
                 img_inserted = False
                 if getattr(img, "local_path", None) and Path(img.local_path).exists():
@@ -3318,26 +3471,29 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
                         size_pt=8,
                         align_override=WD_ALIGN_PARAGRAPH.CENTER,
                     )
-                if advance_main:
-                    cursor = c_img
+                if matched_img_sp is not None:
+                    sec_anchor_tails[id(matched_img_sp._p)] = c_img
+                cursor = _advance_cursor_if_needed(cursor, c_img, force=advance_main)
                 figure_counter += 1
 
             # Render structured vector diagrams (high-DPI PNG sized for >= 12pt minimum character legibility)
-            cursor = render_custom_diagrams(sec_state, cursor, section_paras)
+            cursor = render_custom_diagrams(sec_state, cursor, section_paras, anchor_tails=sec_anchor_tails)
         last_chapter_cursor = cursor
 
     # Vancouver References (grand title alone on its page -> content starts next page)
     if "references" in anchors:
+        ref_ch_label = custom_ch_titles.get("references") or chap_titles["references"]
         _set_paragraph_outline(
             anchors["references"],
             0,
-            invisible_toc_label=custom_ch_titles.get("references") or chap_titles["references"],
+            invisible_toc_label=ref_ch_label,
         )
         cursor = insert_page_break_after(anchors["references"])
+        has_iv_prefix = bool(re.search(r"\b(?:chapitre|chapter)\s+iv\b", ref_ch_label, re.IGNORECASE))
         ref_heading = (
-            "IV. Bibliography (Vancouver Style)"
+            ("IV. Bibliography (Vancouver Style)" if has_iv_prefix else "Bibliography (Vancouver Style)")
             if lang == "en"
-            else "IV. Références bibliographiques (Système Vancouver)"
+            else ("IV. Références bibliographiques (Système Vancouver)" if has_iv_prefix else "Références bibliographiques (Système Vancouver)")
         )
         cursor = insert_after(
             cursor,
@@ -3346,7 +3502,8 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
             size_pt=fmt.body_font_size_pt + 1,
             align_override=WD_ALIGN_PARAGRAPH.LEFT,
         )
-        _set_paragraph_outline(cursor, 1)
+        if has_iv_prefix:
+            _set_paragraph_outline(cursor, 1)
         ref_sec = project.sections.get("references")
         ref_paras = []
         cited_refs = get_cited_references_in_order(project)
@@ -3400,7 +3557,7 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
         _set_paragraph_outline(
             anchors["annexes"],
             0,
-            invisible_toc_label=chap_titles["annexes"],
+            invisible_toc_label=custom_ch_titles.get("annexes") or chap_titles["annexes"],
         )
         cursor = insert_page_break_after(anchors["annexes"])
         ann_sec = project.sections.get("annexes")
