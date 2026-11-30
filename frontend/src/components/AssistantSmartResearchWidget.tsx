@@ -33,6 +33,7 @@ import type {
 
 interface AssistantSmartResearchWidgetProps {
   currentUserId: string;
+  isAdmin?: boolean;
   project: ProtocolProject;
   activeModule: ModuleKey;
   selectedSectionId: string;
@@ -63,6 +64,7 @@ const MODULE_LABELS_EN: Record<ModuleKey, string> = {
 
 export function AssistantSmartResearchWidget({
   currentUserId,
+  isAdmin = false,
   project,
   activeModule,
   selectedSectionId,
@@ -882,8 +884,8 @@ export function AssistantSmartResearchWidget({
                           </div>
                         )}
 
-                        {/* Version restore button */}
-                        {!isUser && msg.restore_version_id && (
+                        {/* Version restore button (Admin only) */}
+                        {isAdmin && !isUser && msg.restore_version_id && (
                           <button
                             type="button"
                             disabled={busyAction}
@@ -1243,17 +1245,19 @@ export function AssistantSmartResearchWidget({
                             {lang === "en" ? "words" : "mots"}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          disabled={busyAction}
-                          onClick={() =>
-                            handleRestoreVersion(selectedSectionId, ver.version_id)
-                          }
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#004A8F] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#003b73] disabled:opacity-40"
-                        >
-                          <RotateCcw className="h-3 w-3" />
-                          <span>{lang === "en" ? "Restore" : "Restaurer"}</span>
-                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            disabled={busyAction}
+                            onClick={() =>
+                              handleRestoreVersion(selectedSectionId, ver.version_id)
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#004A8F] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#003b73] disabled:opacity-40"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            <span>{lang === "en" ? "Restore" : "Restaurer"}</span>
+                          </button>
+                        )}
                       </div>
                       {ver.note && (
                         <div className="mt-1 text-[10px] font-medium text-slate-500">

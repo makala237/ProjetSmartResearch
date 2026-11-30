@@ -1794,6 +1794,7 @@ export default function App() {
         <AssistantSmartResearchWidget
           key={`${currentUser.id}::${activeProject.project_id}`}
           currentUserId={currentUser.id}
+          isAdmin={isAdmin}
           project={activeProject}
           activeModule={activeModule}
           selectedSectionId={selectedSectionId}

@@ -2903,7 +2903,13 @@ async def import_existing_protocol(
                 ),
             },
         )
-    normalized_mode = "internal_source" if (import_mode or "").strip().lower() == "internal_source" else "skeleton"
+    is_admin_user = (current_user.role or "").strip().lower() == "admin"
+    if not is_admin_user:
+        # Non-admin users always add imported documents as agent context (internal_source)
+        # and cannot overwrite the active protocol skeleton.
+        normalized_mode = "internal_source"
+    else:
+        normalized_mode = "internal_source" if (import_mode or "").strip().lower() == "internal_source" else "skeleton"
     cost = assert_ai_quota_available(db, current_user, module_key="module1", action="import_protocol")
     cover_snapshot = project.cover.model_copy(deep=True)
     name_snapshot = project.name
@@ -2922,6 +2928,15 @@ async def import_existing_protocol(
     )
     content = await file.read()
     try:
+        if normalized_mode == "skeleton":
+            for sid, sec_obj in project.sections.items():
+                if (sec_obj.content_markdown or "").strip():
+                    snapshot_section_version(
+                        project,
+                        sid,
+                        source="pre_import_override",
+                        note=f"Avant import squelette ({file.filename or 'protocole.docx'})",
+                    )
         report = analyze_and_import_protocol(
             project,
             filename=file.filename or "protocole.docx",
@@ -3984,6 +3999,14 @@ def restore_section_version_endpoint(
     version_id: str,
     current_user: UserRecord = Depends(require_module_write("module1")),
 ) -> ProtocolProject:
+    if (current_user.role or "").strip().lower() != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail=bi(
+                "La restauration d'une version antérieure est réservée exclusivement aux administrateurs.",
+                "Restoring a previous section version is restricted to administrators only.",
+            ),
+        )
     project = get_authorized_project(project_id, current_user)
     try:
         restore_section_version(project, section_id, version_id)

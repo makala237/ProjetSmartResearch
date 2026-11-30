@@ -1688,6 +1688,7 @@ export function Module1Assistant({
         onError={onError}
         runWithProgress={tracker.runWithProgress}
         onFeatureUsed={onFeatureUsed}
+        isAdmin={isAdmin}
       />
 
       {/* Mobile Sticky Step Selector Bar (< lg) */}
@@ -3133,23 +3134,25 @@ export function Module1Assistant({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleVersionHistory()}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
-                        showVersionHistory
-                          ? "border-indigo-300 bg-indigo-50 text-indigo-800"
-                          : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                      }`}
-                      title={
-                        lang === "en"
-                          ? "Restore a previous version or generation"
-                          : "Revenir sur une version ou génération précédente"
-                      }
-                    >
-                      <History className="h-3.5 w-3.5" />
-                      {lang === "en" ? "History / Undo" : "Historique / Retour"}
-                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleVersionHistory()}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                          showVersionHistory
+                            ? "border-indigo-300 bg-indigo-50 text-indigo-800"
+                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                        }`}
+                        title={
+                          lang === "en"
+                            ? "Restore a previous version or generation (Admin only)"
+                            : "Revenir sur une version ou génération précédente (Admin uniquement)"
+                        }
+                      >
+                        <History className="h-3.5 w-3.5" />
+                        {lang === "en" ? "History / Undo" : "Historique / Retour"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={saving || (!isDirty && autoSaveState === "saved")}
@@ -3178,7 +3181,7 @@ export function Module1Assistant({
                   </div>
                 </div>
 
-                {showVersionHistory && (
+                {isAdmin && showVersionHistory && (
                   <div className="mb-2.5 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 text-xs">
                     <div className="flex items-center justify-between gap-2 pb-2 border-b border-indigo-100">
                       <span className="font-bold text-indigo-950">

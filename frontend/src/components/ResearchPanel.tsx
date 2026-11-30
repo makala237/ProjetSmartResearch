@@ -32,6 +32,7 @@ interface ResearchPanelProps {
   onError: (msg: string) => void;
   runWithProgress?: RunWithProgressFn;
   onFeatureUsed?: (featureId: string) => void;
+  isAdmin?: boolean;
 }
 
 export function ResearchPanel({
@@ -40,6 +41,7 @@ export function ResearchPanel({
   onError,
   runWithProgress,
   onFeatureUsed,
+  isAdmin = false,
 }: ResearchPanelProps) {
   const { lang, t } = useLanguage();
   const [tab, setTab] = useState<"search" | "import" | "refs">(
@@ -144,26 +146,28 @@ export function ResearchPanel({
     onError("");
     setImportReport(null);
     setPendingFile(file);
-    // Protect existing drafts by defaulting to internal_source when sections already contain text.
-    setImportMode(hasExistingDrafts ? "internal_source" : "skeleton");
+    // Non-admin users always add imported documents as internal_source context;
+    // only admins can overwrite an existing protocol skeleton.
+    setImportMode(isAdmin && !hasExistingDrafts ? "skeleton" : "internal_source");
     e.target.value = "";
   }
 
   async function handleConfirmImport() {
     if (!pendingFile) return;
     const fileToImport = pendingFile;
+    const effectiveMode: ImportMode = isAdmin ? importMode : "internal_source";
     setBusyImport(true);
     onError("");
     try {
       const res = await runTask(
         "import",
-        importMode === "internal_source"
+        effectiveMode === "internal_source"
           ? "Indexation en bibliothèque interne"
           : "Import & analyse du document",
-        importMode === "internal_source"
+        effectiveMode === "internal_source"
           ? "Internal Library Indexing"
           : "Document Import & Analysis",
-        (taskId) => api.importProtocol(project.project_id, fileToImport, importMode, taskId)
+        (taskId) => api.importProtocol(project.project_id, fileToImport, effectiveMode, taskId)
       );
       onProjectUpdated(res.project);
       setImportReport(res.report);
@@ -445,13 +449,13 @@ export function ResearchPanel({
                 </button>
               </div>
 
-              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className={`mt-3 grid grid-cols-1 gap-2 ${isAdmin ? "sm:grid-cols-2" : ""}`}>
                 <button
                   type="button"
                   disabled={busyImport}
                   onClick={() => setImportMode("internal_source")}
                   className={`flex flex-col items-start rounded-lg border p-3 text-left transition ${
-                    importMode === "internal_source"
+                    !isAdmin || importMode === "internal_source"
                       ? "border-emerald-600 bg-emerald-50/90 ring-2 ring-emerald-500/20"
                       : "border-slate-200 bg-white hover:border-slate-300"
                   }`}
@@ -464,45 +468,47 @@ export function ResearchPanel({
                         : "Source d'information interne"}
                     </span>
                     <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                      {lang === "en" ? "Safe / Secondary memory" : "Bibliothèque secondaire"}
+                      {lang === "en" ? "Safe / Agent context" : "Contexte IA sécurisé"}
                     </span>
                   </div>
                   <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600">
                     {lang === "en"
-                      ? "Preserves existing drafted sections. Segments text, tables & figures into each section's internal library and checks cover/header for Vancouver citability."
-                      : "Préserve vos rédactions actuelles. Segmente texte, tableaux et figures dans la bibliothèque interne de chaque section et analyse la page de garde pour une citation Vancouver si citable."}
+                      ? "Preserves existing drafted sections. Adds text, tables & figures as reference context for the AI assistant without overwriting your protocol."
+                      : "Préserve vos rédactions actuelles. Ajoute le texte, les tableaux et les figures comme contexte de référence pour l'assistant IA sans écraser votre protocole."}
                   </p>
                 </button>
 
-                <button
-                  type="button"
-                  disabled={busyImport}
-                  onClick={() => setImportMode("skeleton")}
-                  className={`flex flex-col items-start rounded-lg border p-3 text-left transition ${
-                    importMode === "skeleton"
-                      ? "border-indigo-600 bg-white ring-2 ring-indigo-500/20"
-                      : "border-slate-200 bg-white hover:border-slate-300"
-                  }`}
-                >
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
-                      <Layers className="h-3.5 w-3.5 text-indigo-700" />
-                      {lang === "en"
-                        ? "Protocol skeleton"
-                        : "Squelette du protocole"}
-                    </span>
-                    {hasExistingDrafts && (
-                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                        {lang === "en" ? "Overwrites sections" : "Remplace les sections"}
+                {isAdmin && (
+                  <button
+                    type="button"
+                    disabled={busyImport}
+                    onClick={() => setImportMode("skeleton")}
+                    className={`flex flex-col items-start rounded-lg border p-3 text-left transition ${
+                      importMode === "skeleton"
+                        ? "border-indigo-600 bg-white ring-2 ring-indigo-500/20"
+                        : "border-slate-200 bg-white hover:border-slate-300"
+                    }`}
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
+                        <Layers className="h-3.5 w-3.5 text-indigo-700" />
+                        {lang === "en"
+                          ? "Protocol skeleton (Admin)"
+                          : "Squelette du protocole (Admin)"}
                       </span>
-                    )}
-                  </div>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600">
-                    {lang === "en"
-                      ? "Populates the FMSB canvas sections directly as the primary protocol draft skeleton."
-                      : "Utilise ce document comme base principale et remplit directement les sections du canevas FMSB."}
-                  </p>
-                </button>
+                      {hasExistingDrafts && (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                          {lang === "en" ? "Overwrites sections" : "Remplace les sections"}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600">
+                      {lang === "en"
+                        ? "Populates the FMSB canvas sections directly as the primary protocol draft skeleton."
+                        : "Utilise ce document comme base principale et remplit directement les sections du canevas FMSB."}
+                    </p>
+                  </button>
+                )}
               </div>
 
               <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
