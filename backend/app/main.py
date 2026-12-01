@@ -2923,11 +2923,10 @@ async def import_existing_protocol(
     content = await file.read()
     try:
         if normalized_mode == "skeleton":
-            for sid, sec_obj in project.sections.items():
+            for sec_obj in project.sections.values():
                 if (sec_obj.content_markdown or "").strip():
                     snapshot_section_version(
-                        project,
-                        sid,
+                        sec_obj,
                         source="pre_import_override",
                         note=f"Avant import squelette ({file.filename or 'protocole.docx'})",
                     )
