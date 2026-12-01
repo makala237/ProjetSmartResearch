@@ -2903,13 +2903,7 @@ async def import_existing_protocol(
                 ),
             },
         )
-    is_admin_user = (current_user.role or "").strip().lower() == "admin"
-    if not is_admin_user:
-        # Non-admin users always add imported documents as agent context (internal_source)
-        # and cannot overwrite the active protocol skeleton.
-        normalized_mode = "internal_source"
-    else:
-        normalized_mode = "internal_source" if (import_mode or "").strip().lower() == "internal_source" else "skeleton"
+    normalized_mode = "internal_source" if (import_mode or "").strip().lower() == "internal_source" else "skeleton"
     cost = assert_ai_quota_available(db, current_user, module_key="module1", action="import_protocol")
     cover_snapshot = project.cover.model_copy(deep=True)
     name_snapshot = project.name
