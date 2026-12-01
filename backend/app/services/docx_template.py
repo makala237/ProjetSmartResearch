@@ -1,8 +1,11 @@
 import copy
 from html.parser import HTMLParser
 import io
+import os
 import re
 import shutil
+import threading
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from xml.sax.saxutils import escape
@@ -651,117 +654,143 @@ def _set_anchor_box_text(
             extra.text = ""
 
 
-def ensure_master_template() -> Path:
-    """Create a clean, parameterized FMSB master template from 2025_Canevas_protocole.docx."""
+_MASTER_TEMPLATE_LOCK = threading.Lock()
+_MASTER_TEMPLATE_READY = False
+
+
+def ensure_master_template(force: bool = False) -> Path:
+    """Create a clean, parameterized FMSB master template from 2025_Canevas_protocole.docx.
+
+    Thread-safe and atomic: builds once per process via a temporary file and os.replace()
+    so concurrent DOCX/PDF exports never read a truncated template file.
+    """
+    global _MASTER_TEMPLATE_READY
     settings = get_settings()
     target_path = settings.templates_dir / "fmsb_master_template.docx"
-    if not SOURCE_CANVAS_DOCX.exists():
-        raise FileNotFoundError(f"Fichier source introuvable : {SOURCE_CANVAS_DOCX}")
+    if _MASTER_TEMPLATE_READY and not force and target_path.exists() and target_path.stat().st_size > 0:
+        return target_path
 
-    shutil.copyfile(SOURCE_CANVAS_DOCX, target_path)
-    doc = Document(str(target_path))
+    with _MASTER_TEMPLATE_LOCK:
+        if _MASTER_TEMPLATE_READY and not force and target_path.exists() and target_path.stat().st_size > 0:
+            return target_path
+        if not SOURCE_CANVAS_DOCX.exists():
+            raise FileNotFoundError(f"Fichier source introuvable : {SOURCE_CANVAS_DOCX}")
 
-    if len(doc.tables) >= 1:
-        t0 = doc.tables[0]
-        for row in t0.rows:
-            for cell in row.cells:
-                for p in cell.paragraphs:
-                    if "DEPARTEMENT DE SANTE PUBLIQUE" in p.text:
-                        for run in p.runs:
-                            run.text = run.text.replace(
-                                "DEPARTEMENT DE SANTE PUBLIQUE",
-                                "DEPARTEMENT DE {{DEPARTMENT_FR}}",
-                            )
-                    if "DEPARTEMENT OF PUBLIC HEALTH" in p.text:
-                        for run in p.runs:
-                            run.text = run.text.replace(
-                                "DEPARTEMENT OF PUBLIC HEALTH",
-                                "DEPARTMENT OF {{DEPARTMENT_EN}}",
-                            )
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = target_path.with_name(f".fmsb_master_template.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp.docx")
+        try:
+            shutil.copyfile(SOURCE_CANVAS_DOCX, tmp_path)
+            doc = Document(str(tmp_path))
 
-    if len(doc.tables) >= 2:
-        t1 = doc.tables[1]
-        if len(t1.rows) >= 1 and len(t1.rows[0].cells) >= 3:
-            dir_cell = t1.rows[0].cells[0]
-            dir_cell.text = ""
-            p_lbl = dir_cell.paragraphs[0]
-            p_lbl.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            r_lbl = p_lbl.add_run("Directeur")
-            r_lbl.bold = True
-            p_val = dir_cell.add_paragraph("{{DIRECTOR}}")
-            p_val.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            if len(doc.tables) >= 1:
+                t0 = doc.tables[0]
+                for row in t0.rows:
+                    for cell in row.cells:
+                        for p in cell.paragraphs:
+                            if "DEPARTEMENT DE SANTE PUBLIQUE" in p.text:
+                                for run in p.runs:
+                                    run.text = run.text.replace(
+                                        "DEPARTEMENT DE SANTE PUBLIQUE",
+                                        "DEPARTEMENT DE {{DEPARTMENT_FR}}",
+                                    )
+                            if "DEPARTEMENT OF PUBLIC HEALTH" in p.text:
+                                for run in p.runs:
+                                    run.text = run.text.replace(
+                                        "DEPARTEMENT OF PUBLIC HEALTH",
+                                        "DEPARTMENT OF {{DEPARTMENT_EN}}",
+                                    )
 
-            codir_cell = t1.rows[0].cells[2]
-            codir_cell.text = ""
-            p_clbl = codir_cell.paragraphs[0]
-            p_clbl.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            r_clbl = p_clbl.add_run("Co-directeur(s)")
-            r_clbl.bold = True
-            p_cval = codir_cell.add_paragraph("{{CO_DIRECTORS}}")
-            p_cval.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            if len(doc.tables) >= 2:
+                t1 = doc.tables[1]
+                if len(t1.rows) >= 1 and len(t1.rows[0].cells) >= 3:
+                    dir_cell = t1.rows[0].cells[0]
+                    dir_cell.text = ""
+                    p_lbl = dir_cell.paragraphs[0]
+                    p_lbl.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    r_lbl = p_lbl.add_run("Directeur")
+                    r_lbl.bold = True
+                    p_val = dir_cell.add_paragraph("{{DIRECTOR}}")
+                    p_val.alignment = WD_ALIGN_PARAGRAPH.CENTER
 
-    body = doc.element.body
-    body_children = list(body)
-    keep_markers = {
-        "TABLE DE MATIERES",
-        "ABREVIATIONS, ACRONYMES & SIGLES",
-        "Chapitre I",
-        "Chapitre II",
-        "REFERENCES",
-        "ANNEXES",
-    }
+                    codir_cell = t1.rows[0].cells[2]
+                    codir_cell.text = ""
+                    p_clbl = codir_cell.paragraphs[0]
+                    p_clbl.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    r_clbl = p_clbl.add_run("Co-directeur(s)")
+                    r_clbl.bold = True
+                    p_cval = codir_cell.add_paragraph("{{CO_DIRECTORS}}")
+                    p_cval.alignment = WD_ALIGN_PARAGRAPH.CENTER
 
-    to_remove = []
-    past_cover = False
-    for elem in body_children:
-        tag = elem.tag.split("}")[-1]
-        if tag == "sectPr":
-            continue
-        full_text = "".join(t.text for t in elem.iter(f"{{{W_NS}}}t") if t.text).strip()
+            body = doc.element.body
+            body_children = list(body)
+            keep_markers = {
+                "TABLE DE MATIERES",
+                "ABREVIATIONS, ACRONYMES & SIGLES",
+                "Chapitre I",
+                "Chapitre II",
+                "REFERENCES",
+                "ANNEXES",
+            }
 
-        if "Année académique" in full_text:
-            _replace_text_in_element(elem, {"2025-2026": "{{ACADEMIC_YEAR}}"})
-            past_cover = True
-            continue
+            to_remove = []
+            past_cover = False
+            for elem in body_children:
+                tag = elem.tag.split("}")[-1]
+                if tag == "sectPr":
+                    continue
+                full_text = "".join(t.text for t in elem.iter(f"{{{W_NS}}}t") if t.text).strip()
 
-        if not past_cover:
-            _force_cover_title_size(elem, 18)
-            _replace_text_in_element(
-                elem,
-                {
-                    "18 à 24 …": "{{TITLE}}",
-                    "Protocole rédigé en vue de l’obtention du … par\xa0:": "Protocole rédigé en vue de l’obtention du {{DEGREE_LABEL}} par :",
-                    "Protocole rédigé en vue de l’obtention du … par :": "Protocole rédigé en vue de l’obtention du {{DEGREE_LABEL}} par :",
-                    "Noms & prénoms,": "{{AUTHOR_NAME}}",
-                    "Mat\xa0N°": "Matricule : {{MATRICULE}}",
-                    "Mat N°": "Matricule : {{MATRICULE}}",
-                },
-            )
-            continue
+                if "Année académique" in full_text:
+                    _replace_text_in_element(elem, {"2025-2026": "{{ACADEMIC_YEAR}}"})
+                    past_cover = True
+                    continue
 
-        if not any(m in full_text for m in keep_markers):
-            to_remove.append(elem)
+                if not past_cover:
+                    _force_cover_title_size(elem, 18)
+                    _replace_text_in_element(
+                        elem,
+                        {
+                            "18 à 24 …": "{{TITLE}}",
+                            "Protocole rédigé en vue de l’obtention du … par\xa0:": "Protocole rédigé en vue de l’obtention du {{DEGREE_LABEL}} par :",
+                            "Protocole rédigé en vue de l’obtention du … par :": "Protocole rédigé en vue de l’obtention du {{DEGREE_LABEL}} par :",
+                            "Noms & prénoms,": "{{AUTHOR_NAME}}",
+                            "Mat\xa0N°": "Matricule : {{MATRICULE}}",
+                            "Mat N°": "Matricule : {{MATRICULE}}",
+                        },
+                    )
+                    continue
 
-    for elem in to_remove:
-        body.remove(elem)
+                if not any(m in full_text for m in keep_markers):
+                    to_remove.append(elem)
 
-    # Normalize the 5 grand chapter boxes inside the master template itself
-    for p in doc.paragraphs:
-        txt = "".join(t.text for t in p._element.iter(f"{{{W_NS}}}t") if t.text).strip()
-        if "METHODLOGIE" in txt or "METHODOLOGIE" in txt:
-            _set_anchor_box_text(p, FMSB_CHAPTER_TITLES["chapitre_3"])
-        elif "REVUE DE LA LITT" in txt or "Chapitre II" in txt:
-            _set_anchor_box_text(p, FMSB_CHAPTER_TITLES["chapitre_2"])
-        elif "Chapitre I" in txt or "Problematique" in txt:
-            _set_anchor_box_text(p, FMSB_CHAPTER_TITLES["chapitre_1"])
-        elif "REFERENCES" in txt:
-            _set_anchor_box_text(p, FMSB_CHAPTER_TITLES["references"])
-        elif "ANNEXES" in txt:
-            _set_anchor_box_text(p, FMSB_CHAPTER_TITLES["annexes"])
+            for elem in to_remove:
+                body.remove(elem)
 
-    _strip_header_page_numbers(doc)
-    doc.save(str(target_path))
-    return target_path
+            # Normalize the 5 grand chapter boxes inside the master template itself
+            for p in doc.paragraphs:
+                txt = "".join(t.text for t in p._element.iter(f"{{{W_NS}}}t") if t.text).strip()
+                if "METHODLOGIE" in txt or "METHODOLOGIE" in txt:
+                    _set_anchor_box_text(p, FMSB_CHAPTER_TITLES["chapitre_3"])
+                elif "REVUE DE LA LITT" in txt or "Chapitre II" in txt:
+                    _set_anchor_box_text(p, FMSB_CHAPTER_TITLES["chapitre_2"])
+                elif "Chapitre I" in txt or "Problematique" in txt:
+                    _set_anchor_box_text(p, FMSB_CHAPTER_TITLES["chapitre_1"])
+                elif "REFERENCES" in txt:
+                    _set_anchor_box_text(p, FMSB_CHAPTER_TITLES["references"])
+                elif "ANNEXES" in txt:
+                    _set_anchor_box_text(p, FMSB_CHAPTER_TITLES["annexes"])
+
+            _strip_header_page_numbers(doc)
+            doc.save(str(tmp_path))
+            os.replace(tmp_path, target_path)
+            _MASTER_TEMPLATE_READY = True
+            return target_path
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
 
 
 def _apply_run_font(
