@@ -296,7 +296,7 @@ def restore_image_from_blob(project_id: str, img: ImageAsset) -> Optional[Path]:
                 img.local_path = str(dest)
                 return dest
             key = build_object_key("uploads", project_id, fname)
-            if blob.download_file(key, dest) and dest.exists() and dest.stat().st_size > 500:
+            if blob.download_to_path(key, dest) and dest.exists() and dest.stat().st_size > 500:
                 img.local_path = str(dest)
                 return dest
     except Exception as exc:
