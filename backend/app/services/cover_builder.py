@@ -614,7 +614,7 @@ def build_fmsb_cover_page(
 
     def add_cover_para(
         text: str = "",
-        size_pt: int = 12,
+        size_pt: float = 12,
         bold: bool = False,
         italic: bool = False,
         space_before: int = 0,
@@ -638,13 +638,25 @@ def build_fmsb_cover_page(
             cover.department_en if lang == "en" else cover.department_fr,
             is_french=(lang != "en"),
         )
+        # Auto-size long department names so they stay cleanly on a single line above the title box
+        dept_len = len(dept_heading)
+        if dept_len <= 44:
+            dept_pt = 12.0
+        elif dept_len <= 52:
+            dept_pt = 11.0
+        elif dept_len <= 58:
+            dept_pt = 10.0
+        elif dept_len <= 68:
+            dept_pt = 9.5
+        else:
+            dept_pt = 9.0
         add_cover_para(
             dept_heading,
-            size_pt=12,
+            size_pt=dept_pt,
             bold=True,
             space_before=12,
-            space_after=6,
-            line_spacing=1.15,
+            space_after=4,
+            line_spacing=1.1,
         )
 
     # 3. Title Box (wide, single-instance rounded/styled DrawingML inline box, dynamic font & height so Page 1 never overflows)

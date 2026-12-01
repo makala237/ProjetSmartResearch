@@ -1768,15 +1768,29 @@ export function Module2Editor({
                             )}
                           </div>
                         </div>
-                        {deptAboveTitle && (
-                          <div
-                            data-testid="cover-dept-above-title"
-                            className="mt-5 mb-2 text-center font-bold uppercase text-slate-900"
-                            style={{ fontSize: "12pt", lineHeight: 1.25 }}
-                          >
-                            {lang === "en" ? ch.departmentFullEn : ch.departmentFullFr}
-                          </div>
-                        )}
+                        {deptAboveTitle && (() => {
+                          const deptText = lang === "en" ? ch.departmentFullEn : ch.departmentFullFr;
+                          const deptLen = (deptText || "").length;
+                          const deptPt =
+                            deptLen <= 44
+                              ? "12pt"
+                              : deptLen <= 52
+                                ? "11pt"
+                                : deptLen <= 58
+                                  ? "10pt"
+                                  : deptLen <= 68
+                                    ? "9.5pt"
+                                    : "9pt";
+                          return (
+                            <div
+                              data-testid="cover-dept-above-title"
+                              className="mt-5 mb-1.5 text-center font-bold uppercase text-slate-900 whitespace-nowrap"
+                              style={{ fontSize: deptPt, lineHeight: 1.15 }}
+                            >
+                              {deptText}
+                            </div>
+                          );
+                        })()}
                       </>
                     );
                   })()}
