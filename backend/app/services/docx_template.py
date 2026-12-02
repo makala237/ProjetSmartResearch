@@ -819,6 +819,38 @@ def _apply_run_font(
     rFonts.set(qn("w:cs"), fmt.font_family)
 
 
+_INLINE_MD_RUN_RE = re.compile(r"(\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|__[^_]+__|(?<!\*)\*[^*]+\*(?!\*))")
+
+
+def _add_inline_md_runs(
+    p_obj,
+    raw_text: str,
+    fmt: FormattingRules,
+    size_pt: Optional[float] = None,
+    base_bold: bool = False,
+    base_italic: bool = False,
+    color_rgb: Optional[RGBColor] = None,
+) -> None:
+    """Append runs to p_obj preserving inline ***bold+italic***, **bold**, __bold__, and *italic*."""
+    sz = size_pt if size_pt is not None else fmt.body_font_size_pt
+    for tok in _INLINE_MD_RUN_RE.split(raw_text or ""):
+        if not tok:
+            continue
+        is_b = base_bold
+        is_i = base_italic
+        seg = tok
+        if tok.startswith("***") and tok.endswith("***") and len(tok) > 6:
+            is_b, is_i, seg = True, True, tok[3:-3]
+        elif (tok.startswith("**") and tok.endswith("**") and len(tok) > 4) or (
+            tok.startswith("__") and tok.endswith("__") and len(tok) > 4
+        ):
+            is_b, seg = True, tok[2:-2]
+        elif tok.startswith("*") and tok.endswith("*") and len(tok) > 2:
+            is_i, seg = True, tok[1:-1]
+        r = p_obj.add_run(seg)
+        _apply_run_font(r, fmt, size_pt=sz, bold=is_b, italic=is_i, color_rgb=color_rgb)
+
+
 def _apply_paragraph_rules(p, fmt: FormattingRules, align_override: Optional[WD_ALIGN_PARAGRAPH] = None) -> None:
     align_map = {
         "justify": WD_ALIGN_PARAGRAPH.JUSTIFY,
@@ -1911,8 +1943,7 @@ def _render_administrative_letter_in_docx(
         po.paragraph_format.space_after = Pt(space_after)
         if first_indent_cm > 0:
             po.paragraph_format.first_line_indent = Cm(first_indent_cm)
-        run_p = po.add_run(text_val)
-        _apply_run_font(run_p, fmt, size_pt=11, bold=bold, italic=italic)
+        _add_inline_md_runs(po, text_val, fmt, size_pt=11, base_bold=bold, base_italic=italic)
         last_el = np
         return po
 
@@ -2047,7 +2078,8 @@ def _render_structured_form_in_docx(
 
     for p_txt in ann.get("paragraphs") or []:
         for ln in str(p_txt or "").splitlines():
-            clean = re.sub(r"\*\*|__|(?<!\*)\*(?!\*)", "", ln).strip()
+            raw_ln = ln.strip()
+            clean = re.sub(r"\*\*|__|(?<!\*)\*(?!\*)", "", raw_ln).strip()
             if not clean or clean in ("---", "***", "___"):
                 continue
             low = clean.lower()
@@ -2072,7 +2104,7 @@ def _render_structured_form_in_docx(
             ):
                 body_blocks.append(("heading", clean.lstrip("# ").strip()))
             else:
-                body_blocks.append(("para", clean))
+                body_blocks.append(("para", raw_ln))
 
     for kind_b, txt_b in body_blocks:
         np = OxmlElement("w:p")
@@ -2086,8 +2118,11 @@ def _render_structured_form_in_docx(
         )
         po.paragraph_format.space_before = Pt(7 if is_h else 2)
         po.paragraph_format.space_after = Pt(3 if is_h else 5)
-        r_b = po.add_run(txt_b)
-        _apply_run_font(r_b, fmt, size_pt=fmt.body_font_size_pt, bold=is_h, color_rgb=accent_rgb if is_h else None)
+        if is_h:
+            r_b = po.add_run(txt_b)
+            _apply_run_font(r_b, fmt, size_pt=fmt.body_font_size_pt, bold=True, color_rgb=accent_rgb)
+        else:
+            _add_inline_md_runs(po, txt_b, fmt, size_pt=fmt.body_font_size_pt)
         last_el = np
 
     # 3. Render Attestation Checkbox Table (Oui / Non) if checklist items exist (or default WHO consent checklist)
