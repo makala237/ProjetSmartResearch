@@ -105,9 +105,6 @@ def _render_toc_markdown_and_html(entries: List[TocEntry], lang: str = "fr") -> 
             f"</tr>"
         )
 
-    md_lines.append("")
-    md_lines.append(f"*{labels['toc_note']}*")
-
     html_out = (
         '<table style="width:100%;border-collapse:collapse;text-align:left;font-size:10.5pt;">'
         '<thead><tr>'
@@ -116,9 +113,6 @@ def _render_toc_markdown_and_html(entries: List[TocEntry], lang: str = "fr") -> 
         "</tr></thead>"
         f"<tbody>{''.join(html_rows)}</tbody>"
         "</table>"
-        '<p style="text-align:left;font-size:9pt;font-style:italic;color:#475569;margin-top:6px;">'
-        f"{escape(labels['toc_summary_note'])}"
-        "</p>"
     )
     return "\n".join(md_lines), html_out
 

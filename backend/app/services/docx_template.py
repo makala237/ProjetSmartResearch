@@ -2186,6 +2186,13 @@ def _render_structured_form_in_docx(
                 p_cb.paragraph_format.space_after = Pt(0)
                 _append_inline_checkbox(p_cb, "", cb_png, fmt, size_pt=9.5)
 
+        for tr in chk_tbl._tbl.findall(qn("w:tr")):
+            trPr = tr.find(qn("w:trPr"))
+            if trPr is None:
+                trPr = OxmlElement("w:trPr")
+                tr.insert(0, trPr)
+            if trPr.find(qn("w:cantSplit")) is None:
+                trPr.append(OxmlElement("w:cantSplit"))
         last_el.addnext(chk_tbl._tbl)
         last_el = chk_tbl._tbl
 
@@ -2275,6 +2282,20 @@ def _render_structured_form_in_docx(
                 else "Nom : _______________________   |   Date : ____/____/20____   |   Signature : ______________________"
             )
             _apply_run_font(r_wb, fmt, size_pt=9.0)
+
+        # Keep the entire signature block (Row 0 + Row 1 Témoin impartial) together on one page
+        for r_idx_s, row_s in enumerate(sig_tbl.rows):
+            trPr = row_s._tr.find(qn("w:trPr"))
+            if trPr is None:
+                trPr = OxmlElement("w:trPr")
+                row_s._tr.insert(0, trPr)
+            if trPr.find(qn("w:cantSplit")) is None:
+                trPr.append(OxmlElement("w:cantSplit"))
+            for cell_s in row_s.cells:
+                for p_s in cell_s.paragraphs:
+                    p_s.paragraph_format.keep_together = True
+                    if r_idx_s < len(sig_tbl.rows) - 1:
+                        p_s.paragraph_format.keep_with_next = True
 
         last_el.addnext(sig_tbl._tbl)
         last_el = sig_tbl._tbl
@@ -3441,16 +3462,16 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
                         )
                         target_w_cm = min(
                             float(img_sz["usable_width_cm"]),
-                            max(9.0, float(img.width_cm or img_sz["width_cm"] or 13.0)),
+                            max(6.5, float(img.width_cm or img_sz["width_cm"] or 10.5)),
                         )
-                        # Clamp height to <= 11.5 cm so image + caption stay together on A4
+                        # Clamp height to <= 8.5 cm so images stay compact and flow cleanly among text
                         from PIL import Image as _PILImage
 
                         with _PILImage.open(img.local_path) as _im:
                             pw, ph = _im.size
                         aspect = ph / max(pw, 1)
-                        if target_w_cm * aspect > 11.5:
-                            target_w_cm = round(max(7.5, 11.5 / aspect), 2)
+                        if target_w_cm * aspect > 8.5:
+                            target_w_cm = round(max(6.0, 8.5 / aspect), 2)
 
                         p_img = insert_after(c_img, "", align_override=WD_ALIGN_PARAGRAPH.CENTER)
                         p_img.paragraph_format.space_before = Pt(8)

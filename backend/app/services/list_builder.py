@@ -945,22 +945,7 @@ def insert_word_automatic_caption_list(
     usable_cm = max(12.0, 21.0 - 2.0 * float(fmt.margin_cm or 2.5))
     right_tab_dxa = int(round(usable_cm * 566.929))
 
-    note_el = OxmlElement("w:p")
-    anchor_p._p.addnext(note_el)
-    note_p = doc.paragraphs[0].__class__(note_el, anchor_p._parent)
-    note_p.alignment = WD_ALIGN_PARAGRAPH.LEFT
-    note_p.paragraph_format.space_before = Pt(0)
-    note_p.paragraph_format.space_after = Pt(6)
-    r_note = note_p.add_run(
-        "Automatically generated list (updates automatically or press F9 in Word)."
-        if norm_lang == "en"
-        else "Liste générée automatiquement (actualisation automatique ou touche F9 sous Word)."
-    )
-    _apply_list_entry_font(r_note, font_family, size_pt=9)
-    r_note.italic = True
-    r_note.font.color.rgb = RGBColor(100, 116, 139)
-
-    cursor_p = note_p
+    cursor_p = anchor_p
     instr = f' TOC \\h \\z \\c "{seq_label}" '
 
     if not entries:
