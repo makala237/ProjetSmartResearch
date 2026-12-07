@@ -256,6 +256,81 @@ def _parse_pipe_row(line: str) -> List[str]:
     return [_strip_md_inline(c) for c in stripped.split("|")]
 
 
+def _repair_residual_markdown_in_html(html_text: str) -> str:
+    """Repair saved TipTap HTML that accidentally wrapped raw Markdown lines in `<p>` tags.
+
+    Converts `<p>### Heading</p>` -> `<h3>Heading</h3>`, `<p>- item</p>` -> `<ul><li>item</li></ul>`,
+    and residual `**bold**` / `*italic*` outside HTML tags into `<strong>` / `<em>`.
+    """
+    if not html_text or not html_text.strip():
+        return html_text
+
+    has_residual = bool(
+        re.search(r"\*\*[^*]+?\*\*", html_text)
+        or re.search(r"(?:^|>|<br\s*/?>)\s*#{1,4}\s+", html_text, flags=re.IGNORECASE)
+        or re.search(r"<p[^>]*>\s*[-*•]\s+", html_text, flags=re.IGNORECASE)
+    )
+    if not has_residual:
+        return html_text
+
+    out = html_text
+
+    # 1. Split `<p>...<br/>...</p>` when any inner line begins with Markdown heading or bullet syntax
+    def _split_p_br(m: re.Match) -> str:
+        attrs, inner = m.group(1), m.group(2)
+        parts = re.split(r"<br\s*/?>", inner, flags=re.IGNORECASE)
+        if len(parts) > 1 and any(
+            re.match(r"^\s*(?:#{1,4}\s+|[-*•]\s+)", pt.strip()) for pt in parts
+        ):
+            return "".join(
+                f"<p{attrs}>{pt.strip()}</p>" for pt in parts if pt.strip()
+            )
+        return m.group(0)
+
+    out = re.sub(r"<p([^>]*)>([\s\S]*?)</p>", _split_p_br, out, flags=re.IGNORECASE)
+
+    # 2. Convert `<p>### Heading</p>` into `<hN>Heading</hN>`
+    def _p_to_heading(m: re.Match) -> str:
+        hashes, body = m.group(1), m.group(2).strip()
+        lvl = min(4, max(2, len(hashes)))
+        return f"<h{lvl}>{body}</h{lvl}>"
+
+    out = re.sub(
+        r"<p[^>]*>\s*(#{1,4})\s+([\s\S]*?)</p>",
+        _p_to_heading,
+        out,
+        flags=re.IGNORECASE,
+    )
+
+    # 3. Convert consecutive `<p>- item</p>` blocks into `<ul><li>item</li></ul>`
+    def _p_group_to_ul(m: re.Match) -> str:
+        items = re.sub(
+            r"<p[^>]*>\s*[-*•]\s+([\s\S]*?)</p>",
+            lambda im: f"<li>{im.group(1).strip()}</li>",
+            m.group(0),
+            flags=re.IGNORECASE,
+        )
+        return f"<ul>{items}</ul>"
+
+    out = re.sub(
+        r"(?:<p[^>]*>\s*[-*•]\s+[\s\S]*?</p>\s*)+",
+        _p_group_to_ul,
+        out,
+        flags=re.IGNORECASE,
+    )
+
+    # 4. Parse inline **bold** and *italic* strictly in text nodes (outside `<...>`)
+    def _fmt_text_seg(m: re.Match) -> str:
+        prefix, seg = m.group(1), m.group(2)
+        seg = re.sub(r"\*\*\*(.+?)\*\*\*", r"<strong><em>\1</em></strong>", seg)
+        seg = re.sub(r"\*\*([^*]+?)\*\*", r"<strong>\1</strong>", seg)
+        seg = re.sub(r"(^|[^\w*])\*([^*\n]+?)\*(?=[^\w*]|$)", r"\1<em>\2</em>", seg)
+        return prefix + seg
+
+    out = re.sub(r"(>|^)([^<]+)(?=<|$)", _fmt_text_seg, out)
+    return out
+
+
 def _markdown_with_tables_to_html(markdown_text: str) -> str:
     """Convert Markdown text containing pipe tables into clean HTML with <table> tags."""
     if not markdown_text or not markdown_text.strip():
@@ -2804,7 +2879,7 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
         if has_md_pipe_table and "<table" not in raw_html.lower():
             effective_html = _markdown_with_tables_to_html(raw_md)
         elif raw_html:
-            effective_html = raw_html
+            effective_html = _repair_residual_markdown_in_html(raw_html)
         elif raw_md:
             effective_html = _markdown_with_tables_to_html(raw_md)
         else:

@@ -35,6 +35,10 @@ import {
   highlightPlaceholdersInHtml,
   splitTextWithPlaceholders,
 } from "../utils/investigatorPlaceholders";
+import {
+  markdownToRichHtml,
+  repairResidualMarkdownInHtml,
+} from "../utils/markdownToHtml";
 
 interface Module2Props {
   project: ProtocolProject;
@@ -1961,9 +1965,11 @@ export function Module2Editor({
                       spec.chapter_id !== prevSpec?.chapter_id;
                     const chapBanner = splitChapterBannerTitle(spec.chapter_title);
                     const st = project.sections[spec.id];
-                    const cleanHtml = stripRedundantLeadingHeadingHtml(
-                      st?.content_html ?? "",
-                      spec
+                    const cleanHtml = repairResidualMarkdownInHtml(
+                      stripRedundantLeadingHeadingHtml(
+                        st?.content_html ?? "",
+                        spec
+                      )
                     );
                     const cleanMd = stripRedundantLeadingHeadingMd(
                       st?.content_markdown ?? "",
@@ -2197,9 +2203,15 @@ export function Module2Editor({
                               textBuf = [];
                               if (joined) {
                                 blocks.push(
-                                  <p key={keyPrefix} className="mt-1 whitespace-pre-wrap text-slate-800">
-                                    {joined}
-                                  </p>
+                                  <div
+                                    key={keyPrefix}
+                                    className="prose prose-sm max-w-none text-slate-800 [&_h2]:mt-3 [&_h2]:text-sm [&_h2]:font-bold [&_h3]:mt-2.5 [&_h3]:text-sm [&_h3]:font-bold [&_h4]:mt-2 [&_h4]:text-sm [&_h4]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
+                                    dangerouslySetInnerHTML={{
+                                      __html: highlightPlaceholdersInHtml(
+                                        markdownToRichHtml(joined)
+                                      ),
+                                    }}
+                                  />
                                 );
                               }
                             };

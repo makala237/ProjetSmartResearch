@@ -31,6 +31,10 @@ import {
 import { useEffect, useState } from "react";
 import { useLanguage } from "../i18n/LanguageContext";
 import { createPlaceholderRegex } from "../utils/investigatorPlaceholders";
+import {
+  markdownToRichHtml,
+  repairResidualMarkdownInHtml,
+} from "../utils/markdownToHtml";
 
 export type SelectionTransformAction =
   | "reformulate"
@@ -110,12 +114,9 @@ export function RichTextEditor({
   const [customPrompt, setCustomPrompt] = useState("");
 
   const initialContent = contentHtml?.trim()
-    ? contentHtml
+    ? repairResidualMarkdownInHtml(contentHtml)
     : contentMarkdown
-    ? contentMarkdown
-        .split("\n\n")
-        .map((p) => `<p>${p.replace(/\n/g, "<br/>")}</p>`)
-        .join("")
+    ? markdownToRichHtml(contentMarkdown)
     : "<p></p>";
 
   const editor = useEditor({
@@ -163,12 +164,9 @@ export function RichTextEditor({
     if (!editor) return;
     const currentHtml = editor.getHTML();
     const target = contentHtml?.trim()
-      ? contentHtml
+      ? repairResidualMarkdownInHtml(contentHtml)
       : contentMarkdown
-      ? contentMarkdown
-          .split("\n\n")
-          .map((p) => `<p>${p.replace(/\n/g, "<br/>")}</p>`)
-          .join("")
+      ? markdownToRichHtml(contentMarkdown)
       : "<p></p>";
 
     if (currentHtml !== target && editor.getText().trim() !== contentMarkdown.trim()) {
