@@ -2859,9 +2859,12 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
                         else (WD_ALIGN_PARAGRAPH.LEFT if is_heading else None)
                     )
                     _apply_paragraph_rules(p_obj, fmt, align_override=align_ov)
-                    if is_heading:
-                        # Rule: every heading/subheading (outside boxed full-page chapter dividers)
-                        # MUST stay on the same page as the start of its accompanying text.
+                    is_table_caption_p = bool(
+                        re.match(r"^(?:Tableau|Table)\s+[IVX\d]+\s*[:.\-–]", plain_para_txt, re.IGNORECASE)
+                    )
+                    if is_heading or is_table_caption_p:
+                        # Rule: every heading/subheading and inline table caption MUST stay on the same
+                        # page as the start of its accompanying text or table.
                         p_obj.paragraph_format.keep_with_next = True
                         p_obj.paragraph_format.keep_together = True
                     if is_heading and int(getattr(fmt, "toc_depth", 2) or 2) >= 3:
@@ -3146,13 +3149,24 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
             )
 
         if fmt.auto_list_of_tables:
-            cursor = insert_after(
-                cursor,
-                labels["list_of_tables_title"],
-                bold=True,
-                size_pt=14,
-                align_override=WD_ALIGN_PARAGRAPH.LEFT,
-            )
+            # Reuse the empty trailing spacer paragraph after the abbreviations table so an
+            # end-of-page table never pushes an empty paragraph onto a blank page before page_break_before.
+            if not (cursor.text or "").strip() and not cursor._p.findall(f".//{qn('w:drawing')}"):
+                cursor.text = ""
+                cursor.alignment = WD_ALIGN_PARAGRAPH.LEFT
+                cursor.paragraph_format.space_before = Pt(6)
+                cursor.paragraph_format.space_after = Pt(4)
+                cursor.paragraph_format.line_spacing = fmt.line_spacing
+                r_lot = cursor.add_run(labels["list_of_tables_title"])
+                _apply_run_font(r_lot, fmt, size_pt=14, bold=True)
+            else:
+                cursor = insert_after(
+                    cursor,
+                    labels["list_of_tables_title"],
+                    bold=True,
+                    size_pt=14,
+                    align_override=WD_ALIGN_PARAGRAPH.LEFT,
+                )
             cursor.paragraph_format.page_break_before = True
             _set_paragraph_outline(cursor, 0)
             cursor = insert_word_automatic_caption_list(
