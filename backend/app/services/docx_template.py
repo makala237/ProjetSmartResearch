@@ -3568,7 +3568,15 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
                         p_img.paragraph_format.keep_with_next = True
                         p_img.paragraph_format.keep_together = True
                         run_img = p_img.add_run()
-                        run_img.add_picture(str(img.local_path), width=Cm(target_w_cm))
+                        try:
+                            run_img.add_picture(str(img.local_path), width=Cm(target_w_cm))
+                        except Exception:
+                            # Fallback for JPEGs without JFIF/EXIF headers or WebP files rejected by python-docx
+                            _png_buf = io.BytesIO()
+                            with _PILImage.open(img.local_path) as _conv:
+                                _conv.convert("RGB").save(_png_buf, format="PNG")
+                            _png_buf.seek(0)
+                            run_img.add_picture(_png_buf, width=Cm(target_w_cm))
                         c_img = p_img
                         img_inserted = True
                     except Exception:
