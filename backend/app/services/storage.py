@@ -4,7 +4,7 @@ from typing import List, Optional
 
 from app.core.config import get_settings
 from app.data.fmsb_canvas import FMSB_SECTIONS
-from app.data.i18n import get_doc_labels, get_localized_canvas, normalize_lang
+from app.data.i18n import get_doc_labels, get_project_canvas, normalize_lang
 from app.schemas.protocol import (
     CoverMetadata,
     CreateProjectRequest,
@@ -20,7 +20,7 @@ def _build_special_section_markdown(project: ProtocolProject, section_id: str) -
     """Build synchronized Markdown content for front/back-matter FMSB sections."""
     lang = normalize_lang(getattr(project, "language", "fr"))
     labels = get_doc_labels(lang)
-    localized_canvas = get_localized_canvas(lang)
+    localized_canvas = get_project_canvas(project)
 
     if section_id == "toc":
         heading = "### TABLE OF CONTENTS (CAMES / FMSB STRUCTURE)" if lang == "en" else "### TABLE DES MATIÈRES (STRUCTURE FMSB)"

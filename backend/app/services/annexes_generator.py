@@ -282,6 +282,48 @@ def build_annexes_pack(project: ProtocolProject) -> List[Dict[str, object]]:
     """
     lang = normalize_lang(getattr(project, "language", "fr"))
     prefix = "APPENDIX" if lang == "en" else "ANNEXE"
+
+    # Respect custom_canvas annex ordering and custom annex sections verbatim when present
+    custom_canvas = getattr(project, "custom_canvas", None) or []
+    custom_annex_specs = [
+        sp for sp in custom_canvas if getattr(sp, "chapter_id", "") == "annexes"
+    ]
+    if custom_annex_specs:
+        custom_combined: List[Dict[str, object]] = []
+        for sp in custom_annex_specs:
+            sec = project.sections.get(sp.id)
+            if not sec or not (sec.content_markdown or "").strip():
+                continue
+            h_title, p_lines = _extract_heading_and_body_from_section(
+                sec.content_markdown,
+                sp.title or sp.id,
+            )
+            # Prefer explicit canvas title when it already carries an Annexe/Appendix prefix
+            spec_title = (sp.title or "").strip()
+            if re.match(r"^(?:ANNEXE|APPENDIX)\b", spec_title, re.IGNORECASE):
+                final_title = spec_title
+            elif re.match(r"^(?:ANNEXE|APPENDIX)\b", h_title or "", re.IGNORECASE):
+                final_title = h_title.strip()
+            else:
+                clean_t = re.sub(
+                    r"^(?:ANNEXE|APPENDIX)\s+(?:\d+|[IVX]+)\s*[:\-–.]\s*",
+                    "",
+                    spec_title or h_title or "",
+                    flags=re.IGNORECASE,
+                ).strip()
+                num = len(custom_combined) + 1
+                final_title = f"{prefix} {num} : {clean_t}" if clean_t else f"{prefix} {num}"
+            custom_combined.append(
+                {
+                    "number": len(custom_combined) + 1,
+                    "section_id": sp.id,
+                    "title": final_title,
+                    "kind": "letter",
+                    "paragraphs": p_lines,
+                }
+            )
+        if custom_combined:
+            return _attach_admin_context_to_annexes(project, custom_combined)
     def_titles = (
         {
             "annexe_notice_information": "PARTICIPANT INFORMATION SHEET",
