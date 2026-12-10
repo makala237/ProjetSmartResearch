@@ -1912,9 +1912,13 @@ export function Module2Editor({
                       lineHeight: 1.3,
                       borderWidth:
                         fmt.document_style === "fmsp_douala"
-                          ? "4px"
+                          ? "2px"
                           : `${fmt.box_border_width_pt ?? 2.5}px`,
-                      borderStyle: fmt.document_style === "fmsp_douala" ? "double" : "solid",
+                      borderStyle: "solid",
+                      borderBottomWidth:
+                        fmt.document_style === "fmsp_douala" ? "5px" : undefined,
+                      borderBottomStyle:
+                        fmt.document_style === "fmsp_douala" ? "double" : undefined,
                       borderColor:
                         fmt.document_style === "fmsp_douala"
                           ? "#000000"

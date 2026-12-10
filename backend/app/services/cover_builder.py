@@ -660,10 +660,10 @@ def build_fmsp_douala_cover_page(
     tblPr.append(
         parse_xml(
             f'<w:tblBorders {nsdecls("w")}>'
-            '<w:top w:val="double" w:sz="12" w:space="0" w:color="000000"/>'
-            '<w:left w:val="double" w:sz="12" w:space="0" w:color="000000"/>'
+            '<w:top w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
+            '<w:left w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
             '<w:bottom w:val="double" w:sz="12" w:space="0" w:color="000000"/>'
-            '<w:right w:val="double" w:sz="12" w:space="0" w:color="000000"/>'
+            '<w:right w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
             '<w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
             '<w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
             "</w:tblBorders>"
@@ -742,18 +742,21 @@ def build_fmsp_douala_cover_page(
     else:
         add_para("", size_pt=6, space_before=0, space_after=6)
 
-    # 6. 2-column Supervisors block (Superviseur ou Directeur | Directeur ou Co-directeur(s))
-    sup_tbl = doc.add_table(rows=1, cols=2)
+    # 6. 2-column Supervisors block with generous middle spacer (Superviseur ou Directeur | spacer | Directeur ou Co-directeur(s))
+    sup_tbl = doc.add_table(rows=1, cols=3)
     sup_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
     sup_tbl.autofit = False
     _clear_table_borders(sup_tbl)
-    half_w = Cm(usable_width_cm / 2.0)
-    for col_idx in (0, 1):
-        sup_tbl.columns[col_idx].width = half_w
-        sup_tbl.cell(0, col_idx).width = half_w
+    gap_cm = 2.4
+    side_cm = max(5.2, (usable_width_cm - gap_cm) / 2.0)
+    for col_idx, w_cm in enumerate((side_cm, gap_cm, side_cm)):
+        sup_tbl.columns[col_idx].width = Cm(w_cm)
+        sup_tbl.cell(0, col_idx).width = Cm(w_cm)
+        _set_cell_width_dxa(sup_tbl.cell(0, col_idx), w_cm)
+    _set_cell_margins(sup_tbl.cell(0, 1), top_dxa=0, bottom_dxa=0, left_dxa=0, right_dxa=0)
 
     def _render_sup(c, heading: str, supervisors: list[SupervisorInfo]) -> None:
-        _set_cell_margins(c, top_dxa=40, bottom_dxa=40, left_dxa=100, right_dxa=100)
+        _set_cell_margins(c, top_dxa=40, bottom_dxa=40, left_dxa=60, right_dxa=60)
         p_h = c.paragraphs[0]
         p_h.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p_h.paragraph_format.space_before = Pt(0)
@@ -791,16 +794,29 @@ def build_fmsp_douala_cover_page(
         dir_list,
     )
     _render_sup(
-        sup_tbl.cell(0, 1),
+        sup_tbl.cell(0, 2),
         "Director / Co-supervisor(s)" if lang == "en" else "Directeur ou Co-directeur(s)",
         codir_list,
     )
     toc_el.addprevious(sup_tbl._tbl)
 
-    # 7. Bottom centered "Année YYYY" (leaving clean signature space above)
+    # 7. Bottom centered "Année YYYY" anchored cleanly near the bottom border of Page 1
     yr_match = re.findall(r"(20\d{2})", cover.academic_year or "")
     bottom_yr = yr_match[-1] if yr_match else ((cover.academic_year or "2026").strip())
-    push_pt = max(18, min(90, 72 - extra_header_lines * 8 - max(0, len(codir_list) - 1) * 18))
+    est_title_lines = max(1, math.ceil(len(title_text) / max(32, int((usable_width_cm - 1.2) / 0.28))))
+    extra_codir_lines = max(0, len(codir_list) - 1) * 3
+    approx_used_pt = (
+        165 + (extra_header_lines * 11)  # bilingual header table + logos
+        + 38  # Année/Year + N° block
+        + 32  # Protocole de Recherche
+        + (est_title_lines * 22 + 24)  # shaded title box
+        + (62 if opt_val else 44)  # degree + optional option
+        + (72 if cov_date else 56)  # Rédigé par + author + matricule + date
+        + (95 + extra_codir_lines * 18)  # supervision table
+        + 36  # bottom Année line + border safety padding
+    )
+    available_pt = (29.7 - 2.0 * (fmt.margin_cm or 2.5)) * 28.35
+    push_pt = max(24, min(200, int(available_pt - approx_used_pt)))
     add_para(
         f"Year {bottom_yr}" if lang == "en" else f"Année {bottom_yr}",
         size_pt=12,
