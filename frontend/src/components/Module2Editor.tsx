@@ -1902,7 +1902,7 @@ export function Module2Editor({
                   <div
                     className={`${
                       fmt.document_style === "fmsp_douala"
-                        ? "mb-5 mt-2"
+                        ? "mt-2"
                         : (fmt.cover_department_layout ?? "header_columns") === "above_title"
                         ? "mt-2 mb-6"
                         : "my-6"
@@ -1912,15 +1912,9 @@ export function Module2Editor({
                       lineHeight: 1.3,
                       borderWidth:
                         fmt.document_style === "fmsp_douala"
-                          ? "2px"
+                          ? "2.5px"
                           : `${fmt.box_border_width_pt ?? 2.5}px`,
                       borderStyle: "solid",
-                      borderBottomWidth:
-                        fmt.document_style === "fmsp_douala"
-                          ? "5px"
-                          : `${fmt.box_border_width_pt ?? 2.5}px`,
-                      borderBottomStyle:
-                        fmt.document_style === "fmsp_douala" ? "double" : "solid",
                       borderColor:
                         fmt.document_style === "fmsp_douala"
                           ? "#000000"
@@ -1937,6 +1931,9 @@ export function Module2Editor({
                   >
                     {project.cover.title || project.name}
                   </div>
+                  {fmt.document_style === "fmsp_douala" && (
+                    <div className="mb-5 mt-[3px] h-[1px] w-full bg-black" />
+                  )}
                   <div className="text-xs">
                     {t("m2.cover_protocol_of", {
                       degree:

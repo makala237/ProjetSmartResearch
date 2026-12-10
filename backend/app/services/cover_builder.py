@@ -660,10 +660,10 @@ def build_fmsp_douala_cover_page(
     tblPr.append(
         parse_xml(
             f'<w:tblBorders {nsdecls("w")}>'
-            '<w:top w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
-            '<w:left w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
-            '<w:bottom w:val="double" w:sz="12" w:space="0" w:color="000000"/>'
-            '<w:right w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
+            '<w:top w:val="single" w:sz="16" w:space="0" w:color="000000"/>'
+            '<w:left w:val="single" w:sz="16" w:space="0" w:color="000000"/>'
+            '<w:bottom w:val="single" w:sz="16" w:space="0" w:color="000000"/>'
+            '<w:right w:val="single" w:sz="16" w:space="0" w:color="000000"/>'
             '<w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
             '<w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
             "</w:tblBorders>"
@@ -684,6 +684,25 @@ def build_fmsp_douala_cover_page(
     tr = tp.add_run(title_text)
     _apply_cover_run_font(tr, font_family, size_pt=title_pt, bold=True)
     toc_el.addprevious(title_tbl._tbl)
+
+    # Separate thinner horizontal line detached just below the closed title box (exact FMSP Douala accent)
+    p_rule_el = OxmlElement("w:p")
+    toc_el.addprevious(p_rule_el)
+    p_rule = doc.paragraphs[0].__class__(p_rule_el, toc_anchor_p._parent)
+    p_rule.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p_rule.paragraph_format.space_before = Pt(2)
+    p_rule.paragraph_format.space_after = Pt(10)
+    p_rule.paragraph_format.line_spacing = 1.0
+    p_rule_pPr = p_rule._p.get_or_add_pPr()
+    p_rule_pPr.append(
+        parse_xml(
+            f'<w:pBdr {nsdecls("w")}>'
+            '<w:bottom w:val="single" w:sz="6" w:space="0" w:color="000000"/>'
+            "</w:pBdr>"
+        )
+    )
+    r_rule = p_rule.add_run("")
+    r_rule.font.size = Pt(2)
 
     # 4. Degree & Option block
     degree = (cover.degree_label or ("Doctor of Medicine" if lang == "en" else "Doctorat d'État de Docteur en Médecine")).strip()
