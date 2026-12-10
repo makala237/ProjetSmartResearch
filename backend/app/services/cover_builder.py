@@ -684,9 +684,9 @@ def build_fmsp_douala_cover_page(
     tr = tp.add_run(title_text)
     _apply_cover_run_font(tr, font_family, size_pt=title_pt, bold=True)
 
-    # Row 1: Exact 2.5pt gap row with NO side borders and configurable bottom line thickness
+    # Row 1: Exact 4.75pt row height (~3.2pt clear white gap after border stroke halves) with NO side borders
     r1_trPr = title_tbl.rows[1]._tr.get_or_add_trPr()
-    r1_trPr.append(parse_xml(f'<w:trHeight {nsdecls("w")} w:val="50" w:hRule="exact"/>'))
+    r1_trPr.append(parse_xml(f'<w:trHeight {nsdecls("w")} w:val="95" w:hRule="exact"/>'))
     u_cell = title_tbl.cell(1, 0)
     u_cell.width = Cm(usable_width_cm)
     _set_cell_width_dxa(u_cell, usable_width_cm)
