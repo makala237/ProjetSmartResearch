@@ -52,6 +52,7 @@ export interface AdminCreateUserRequest {
   grant_notes?: string;
   initial_protocol_title?: string;
   study_type?: string;
+  document_style?: "fmsb_yaounde" | "fmsp_douala";
   cover?: CoverMetadata;
   gemini_api_key_id?: string | null;
   model_routing_config?: UserModelRoutingConfig | null;

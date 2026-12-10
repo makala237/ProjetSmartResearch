@@ -562,13 +562,264 @@ def _create_inline_box_paragraph(
     return p_obj
 
 
+def build_fmsp_douala_cover_page(
+    doc,
+    project: ProtocolProject,
+    fmt: FormattingRules,
+    toc_anchor_p,
+) -> None:
+    """Build a single-page FMSP Douala (FMSP/UDo) styled cover page using the project's dynamic metadata & logos."""
+    if not doc.tables or toc_anchor_p is None:
+        return
+
+    body = doc.element.body
+    header_tbl_el = doc.tables[0]._tbl
+    toc_el = toc_anchor_p._p
+
+    children = list(body)
+    try:
+        start_idx = children.index(header_tbl_el)
+        end_idx = children.index(toc_el)
+    except ValueError:
+        return
+
+    for el in children[start_idx + 1 : end_idx]:
+        body.remove(el)
+
+    lang = normalize_lang(getattr(project, "language", "fr"))
+    labels = get_doc_labels(lang)
+    extra_header_lines = _rebuild_bilingual_header_table(
+        doc,
+        project,
+        include_department=False,
+    )
+
+    cover = project.cover
+    font_family = fmt.font_family or "Times New Roman"
+    usable_width_cm = max(13.0, 21.0 - 2.0 * (fmt.margin_cm or 2.5) - 0.3)
+
+    def add_para(
+        text: str = "",
+        size_pt: float = 12,
+        bold: bool = False,
+        italic: bool = False,
+        underline: bool = False,
+        align=WD_ALIGN_PARAGRAPH.CENTER,
+        space_before: int = 0,
+        space_after: int = 4,
+        line_spacing: float = 1.15,
+    ):
+        p_el = OxmlElement("w:p")
+        toc_el.addprevious(p_el)
+        p_obj = doc.paragraphs[0].__class__(p_el, toc_anchor_p._parent)
+        p_obj.alignment = align
+        p_obj.paragraph_format.space_before = Pt(space_before)
+        p_obj.paragraph_format.space_after = Pt(space_after)
+        p_obj.paragraph_format.line_spacing = line_spacing
+        if text:
+            run = p_obj.add_run(text)
+            _apply_cover_run_font(run, font_family, size_pt=size_pt, bold=bold, italic=italic)
+            run.underline = underline
+        return p_obj
+
+    # 1. Top-right Année / Year & N° block
+    acad = (cover.academic_year or "").strip() or "----------------"
+    proto_num = (getattr(cover, "protocol_number", "") or "").strip() or "----------------"
+    p_meta = add_para(
+        align=WD_ALIGN_PARAGRAPH.RIGHT,
+        space_before=4,
+        space_after=8,
+        line_spacing=1.15,
+    )
+    r_yr = p_meta.add_run(f"Année / Year : {acad}\nN° {proto_num}")
+    _apply_cover_run_font(r_yr, font_family, size_pt=11, bold=False)
+
+    # 2. Centered bold underlined "Protocole de Recherche"
+    doc_label = "Research Protocol" if lang == "en" else "Protocole de Recherche"
+    add_para(
+        doc_label,
+        size_pt=14,
+        bold=True,
+        underline=True,
+        space_before=4,
+        space_after=10,
+    )
+
+    # 3. Sharp rectangular shaded Title Box (double black border + degree/style fill color)
+    title_text = (cover.title or project.name or "TITRE DU PROTOCOLE DE RECHERCHE").strip()
+    title_pt = 15 if len(title_text) <= 130 else (14 if len(title_text) <= 190 else 13)
+    raw_fill = (getattr(fmt, "cover_title_fill_color", "") or "").strip().lstrip("#").upper()
+    fill_hex = raw_fill if len(raw_fill) == 6 else "92CDDC"
+
+    title_tbl = doc.add_table(rows=1, cols=1)
+    title_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+    title_tbl.autofit = False
+    tblPr = title_tbl._tbl.tblPr
+    for existing in list(tblPr.findall(qn("w:tblBorders"))):
+        tblPr.remove(existing)
+    tblPr.append(
+        parse_xml(
+            f'<w:tblBorders {nsdecls("w")}>'
+            '<w:top w:val="double" w:sz="12" w:space="0" w:color="000000"/>'
+            '<w:left w:val="double" w:sz="12" w:space="0" w:color="000000"/>'
+            '<w:bottom w:val="double" w:sz="12" w:space="0" w:color="000000"/>'
+            '<w:right w:val="double" w:sz="12" w:space="0" w:color="000000"/>'
+            '<w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+            '<w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+            "</w:tblBorders>"
+        )
+    )
+    t_cell = title_tbl.cell(0, 0)
+    t_cell.width = Cm(usable_width_cm)
+    _set_cell_width_dxa(t_cell, usable_width_cm)
+    _set_cell_margins(t_cell, top_dxa=180, bottom_dxa=180, left_dxa=200, right_dxa=200)
+    t_cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+    t_tcPr = t_cell._tc.get_or_add_tcPr()
+    t_tcPr.append(parse_xml(f'<w:shd {nsdecls("w")} w:val="clear" w:color="auto" w:fill="{fill_hex}"/>'))
+    tp = t_cell.paragraphs[0]
+    tp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    tp.paragraph_format.space_before = Pt(0)
+    tp.paragraph_format.space_after = Pt(0)
+    tp.paragraph_format.line_spacing = 1.2
+    tr = tp.add_run(title_text)
+    _apply_cover_run_font(tr, font_family, size_pt=title_pt, bold=True)
+    toc_el.addprevious(title_tbl._tbl)
+
+    # 4. Degree & Option block
+    degree = (cover.degree_label or ("Doctor of Medicine" if lang == "en" else "Doctorat d'État de Docteur en Médecine")).strip()
+    add_para(
+        "Submitted in partial fulfillment of the requirements for the degree of"
+        if lang == "en"
+        else "En vue de l'obtention du diplôme de",
+        size_pt=12,
+        bold=True,
+        space_before=12,
+        space_after=4,
+    )
+    add_para(
+        degree,
+        size_pt=12,
+        italic=True,
+        space_before=0,
+        space_after=4,
+    )
+    opt_val = (getattr(cover, "option_filiere", "") or "").strip() or (
+        (cover.department_en if lang == "en" else cover.department_fr) or ""
+    ).strip()
+    if opt_val:
+        p_opt = add_para(space_before=0, space_after=8)
+        r_ol = p_opt.add_run("Option : ")
+        _apply_cover_run_font(r_ol, font_family, size_pt=12, bold=True)
+        r_ov = p_opt.add_run(opt_val)
+        _apply_cover_run_font(r_ov, font_family, size_pt=12, bold=False)
+
+    # 5. Author block ("Rédigé par" underlined -> NOMS ET PRENOMS -> Matricule -> optional Date)
+    add_para(
+        "Written by" if lang == "en" else "Rédigé par",
+        size_pt=12,
+        bold=True,
+        underline=True,
+        space_before=6,
+        space_after=4,
+    )
+    author = (cover.author_name or ("CANDIDATE FULL NAME" if lang == "en" else "NOMS ET PRENOMS")).strip()
+    add_para(author.upper(), size_pt=13, bold=True, space_before=0, space_after=3)
+    matricule = (cover.matricule or "—").strip()
+    add_para(
+        f"Reg. No. {matricule}" if lang == "en" else f"Matricule {matricule}",
+        size_pt=12,
+        space_before=0,
+        space_after=3,
+    )
+    cov_date = (getattr(cover, "cover_date", "") or "").strip()
+    if cov_date:
+        add_para(
+            f"Date: {cov_date}" if lang == "en" else f"Le {cov_date}",
+            size_pt=12,
+            space_before=0,
+            space_after=10,
+        )
+    else:
+        add_para("", size_pt=6, space_before=0, space_after=6)
+
+    # 6. 2-column Supervisors block (Superviseur ou Directeur | Directeur ou Co-directeur(s))
+    sup_tbl = doc.add_table(rows=1, cols=2)
+    sup_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+    sup_tbl.autofit = False
+    _clear_table_borders(sup_tbl)
+    half_w = Cm(usable_width_cm / 2.0)
+    for col_idx in (0, 1):
+        sup_tbl.columns[col_idx].width = half_w
+        sup_tbl.cell(0, col_idx).width = half_w
+
+    def _render_sup(c, heading: str, supervisors: list[SupervisorInfo]) -> None:
+        _set_cell_margins(c, top_dxa=40, bottom_dxa=40, left_dxa=100, right_dxa=100)
+        p_h = c.paragraphs[0]
+        p_h.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p_h.paragraph_format.space_before = Pt(0)
+        p_h.paragraph_format.space_after = Pt(6)
+        r_h = p_h.add_run(heading)
+        _apply_cover_run_font(r_h, font_family, size_pt=12, bold=True)
+        valid_sups = [s for s in supervisors if s.has_content()]
+        if not valid_sups:
+            p_e = c.add_paragraph()
+            p_e.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_e.paragraph_format.space_after = Pt(2)
+            r_e = p_e.add_run(labels["cover_to_complete"])
+            _apply_cover_run_font(r_e, font_family, size_pt=11, italic=True)
+            return
+        for idx, sup in enumerate(valid_sups):
+            first = True
+            for val, sz, is_b in ((sup.name, 12, True), (sup.rank, 11, False), (sup.specialty, 11, False)):
+                clean_v = (val or "").strip()
+                if not clean_v:
+                    continue
+                p_v = c.add_paragraph()
+                p_v.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p_v.paragraph_format.space_before = Pt(10 if (idx > 0 and first) else 0)
+                p_v.paragraph_format.space_after = Pt(2)
+                p_v.paragraph_format.line_spacing = 1.1
+                r_v = p_v.add_run(clean_v)
+                _apply_cover_run_font(r_v, font_family, size_pt=sz, bold=is_b)
+                first = False
+
+    dir_list = [cover.director_info] if cover.director_info.has_content() else []
+    codir_list = [c for c in cover.co_directors_info if c.has_content()]
+    _render_sup(
+        sup_tbl.cell(0, 0),
+        "Supervisor / Director" if lang == "en" else "Superviseur ou Directeur",
+        dir_list,
+    )
+    _render_sup(
+        sup_tbl.cell(0, 1),
+        "Director / Co-supervisor(s)" if lang == "en" else "Directeur ou Co-directeur(s)",
+        codir_list,
+    )
+    toc_el.addprevious(sup_tbl._tbl)
+
+    # 7. Bottom centered "Année YYYY" (leaving clean signature space above)
+    yr_match = re.findall(r"(20\d{2})", cover.academic_year or "")
+    bottom_yr = yr_match[-1] if yr_match else ((cover.academic_year or "2026").strip())
+    push_pt = max(18, min(90, 72 - extra_header_lines * 8 - max(0, len(codir_list) - 1) * 18))
+    add_para(
+        f"Year {bottom_yr}" if lang == "en" else f"Année {bottom_yr}",
+        size_pt=12,
+        bold=True,
+        space_before=push_pt,
+        space_after=0,
+    )
+
+
 def build_fmsb_cover_page(
     doc,
     project: ProtocolProject,
     fmt: FormattingRules,
     toc_anchor_p,
 ) -> None:
-    """Algorithmically build a single-page, rounded-frame, condensed-header FMSB cover page."""
+    """Algorithmically build a single-page cover page (dispatches to FMSP Douala when document_style == 'fmsp_douala')."""
+    if (getattr(fmt, "document_style", "fmsb_yaounde") or "fmsb_yaounde").strip().lower() == "fmsp_douala":
+        build_fmsp_douala_cover_page(doc, project, fmt, toc_anchor_p)
+        return
     if not doc.tables or toc_anchor_p is None:
         return
 

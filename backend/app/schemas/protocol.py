@@ -102,6 +102,9 @@ class CoverMetadata(BaseModel):
     co_directors: List[str] = Field(default_factory=list)
     co_directors_info: List[SupervisorInfo] = Field(default_factory=list)
     academic_year: str = "2025-2026"
+    protocol_number: str = ""
+    option_filiere: str = ""
+    cover_date: str = ""
     study_period_label: str = ""
     host_institutions: List[str] = Field(default_factory=list)
     ethics_committees: List[str] = Field(
@@ -277,6 +280,8 @@ class FormattingRules(BaseModel):
     auto_abbreviations_table: bool = True
     citation_style: str = "Vancouver"
     page_numbering: str = "bottom-center"
+    document_style: str = "fmsb_yaounde"  # "fmsb_yaounde" | "fmsp_douala"
+    cover_title_fill_color: str = ""  # Optional shaded fill inside cover title box (e.g. "#92CDDC" for FMSP Douala)
     chapter_box_style: str = "rounded"  # "square" | "rounded" | "minimal"
     cover_border_style: str = "double"  # "double" | "single" | "none"
     cover_department_layout: str = "header_columns"  # "header_columns" | "above_title"
@@ -297,6 +302,15 @@ class FormattingRules(BaseModel):
         if raw_dept_layout not in {"header_columns", "above_title"}:
             raw_dept_layout = "header_columns"
         self.cover_department_layout = raw_dept_layout
+        raw_doc_style = (self.document_style or "fmsb_yaounde").strip().lower()
+        if raw_doc_style not in {"fmsb_yaounde", "fmsp_douala"}:
+            raw_doc_style = "fmsb_yaounde"
+        self.document_style = raw_doc_style
+        raw_fill = (self.cover_title_fill_color or "").strip()
+        if raw_fill and re.fullmatch(r"#[0-9A-Fa-f]{6}", raw_fill):
+            self.cover_title_fill_color = raw_fill.upper()
+        else:
+            self.cover_title_fill_color = ""
         self.box_border_width_pt = max(0.75, min(8.0, float(self.box_border_width_pt or 2.5)))
         self.header_footer_rule_width_pt = max(
             0.25, min(6.0, float(self.header_footer_rule_width_pt or 0.5))

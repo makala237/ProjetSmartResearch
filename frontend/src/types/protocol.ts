@@ -66,6 +66,9 @@ export interface CoverMetadata {
   co_directors: string[];
   co_directors_info?: SupervisorInfo[];
   academic_year: string;
+  protocol_number?: string;
+  option_filiere?: string;
+  cover_date?: string;
   study_period_label: string;
   host_institutions: string[];
   ethics_committees: string[];
@@ -232,6 +235,8 @@ export interface FormattingRules {
   auto_abbreviations_table: boolean;
   citation_style: string;
   page_numbering: string;
+  document_style?: "fmsb_yaounde" | "fmsp_douala";
+  cover_title_fill_color?: string;
   chapter_box_style?: "rounded" | "square" | "minimal";
   cover_border_style?: "double" | "single" | "none";
   border_color?: string;

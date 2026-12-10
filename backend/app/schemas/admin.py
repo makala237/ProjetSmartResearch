@@ -57,6 +57,7 @@ class AdminCreateUserRequest(BaseModel):
     grant_notes: str = ""
     initial_protocol_title: Optional[str] = None
     study_type: str = "Étude transversale analytique"
+    document_style: str = "fmsb_yaounde"  # "fmsb_yaounde" | "fmsp_douala"
     cover: Optional[CoverMetadata] = None
     gemini_api_key_id: Optional[str] = None
     model_routing_config: Optional["UserModelRoutingConfig"] = None

@@ -3274,6 +3274,24 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
         if img.approved:
             approved_images_by_section.setdefault(img.target_section_id, []).append(img)
 
+    is_fmsp_douala = (getattr(fmt, "document_style", "fmsb_yaounde") or "fmsb_yaounde").strip().lower() == "fmsp_douala"
+
+    def _convert_anchor_to_inline_chapter_heading(anchor_p_obj, heading_text: str) -> None:
+        """Replace a template grand-chapter framed box with a clean inline bold uppercase heading (FMSP Douala style)."""
+        p_el = anchor_p_obj._p
+        for child in list(p_el):
+            if child.tag != qn("w:pPr"):
+                p_el.remove(child)
+        anchor_p_obj.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        anchor_p_obj.paragraph_format.page_break_before = True
+        anchor_p_obj.paragraph_format.space_before = Pt(0)
+        anchor_p_obj.paragraph_format.space_after = Pt(10)
+        anchor_p_obj.paragraph_format.keep_with_next = True
+        anchor_p_obj.paragraph_format.keep_together = True
+        run_h = anchor_p_obj.add_run(heading_text.upper())
+        _apply_run_font(run_h, fmt, size_pt=fmt.body_font_size_pt + 2, bold=True)
+        _set_paragraph_outline(anchor_p_obj, 0)
+
     # Track cursor across chapters so custom chapter_ids not in master template anchors still render cleanly!
     last_chapter_cursor = anchors.get("chapitre_3") or anchors.get("chapitre_2") or anchors.get("chapitre_1") or anchors.get("abbreviations")
     for chapter_id, specs in sections_by_chapter.items():
@@ -3282,39 +3300,57 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
         if chapter_id in anchors:
             # Keep master template chapter banner text synchronized with custom_canvas chapter_title
             anchor_p = anchors[chapter_id]
-            has_txbx = bool(anchor_p._p.xpath(".//*[local-name()='txbxContent']"))
-            if has_txbx:
-                if custom_ch_title:
-                    _set_anchor_box_text(anchor_p, ch_toc_label.upper(), font_family=banner_font)
-                _set_paragraph_outline(anchor_p, 0, invisible_toc_label=ch_toc_label)
+            if is_fmsp_douala:
+                _convert_anchor_to_inline_chapter_heading(anchor_p, ch_toc_label)
+                cursor = anchor_p
             else:
-                _set_paragraph_outline(anchor_p, 0)
-            # Keep the framed grand chapter title alone on its own full page
-            cursor = insert_page_break_after(anchor_p)
+                has_txbx = bool(anchor_p._p.xpath(".//*[local-name()='txbxContent']"))
+                if has_txbx:
+                    if custom_ch_title:
+                        _set_anchor_box_text(anchor_p, ch_toc_label.upper(), font_family=banner_font)
+                    _set_paragraph_outline(anchor_p, 0, invisible_toc_label=ch_toc_label)
+                else:
+                    _set_paragraph_outline(anchor_p, 0)
+                # Keep the framed grand chapter title alone on its own full page
+                cursor = insert_page_break_after(anchor_p)
         else:
             if last_chapter_cursor is None:
                 continue
-            template_ch = anchors.get("chapitre_3") or anchors.get("chapitre_2") or anchors.get("chapitre_1")
-            if template_ch is not None:
-                from copy import deepcopy
-
-                cloned_el = deepcopy(template_ch._p)
-                last_chapter_cursor._p.addnext(cloned_el)
-                ch_p = doc.paragraphs[0].__class__(cloned_el, last_chapter_cursor._parent)
-                ch_p.paragraph_format.page_break_before = True
-                _set_anchor_box_text(ch_p, ch_toc_label.upper(), font_family=banner_font)
-                _center_grand_chapter_box(ch_p, fmt)
-            else:
+            if is_fmsp_douala:
                 ch_p = insert_after(
                     last_chapter_cursor,
                     ch_toc_label.upper(),
                     bold=True,
-                    size_pt=16,
-                    align_override=WD_ALIGN_PARAGRAPH.CENTER,
+                    size_pt=fmt.body_font_size_pt + 2,
+                    align_override=WD_ALIGN_PARAGRAPH.LEFT,
                 )
                 ch_p.paragraph_format.page_break_before = True
-            _set_paragraph_outline(ch_p, 0, invisible_toc_label=ch_toc_label)
-            cursor = insert_page_break_after(ch_p)
+                ch_p.paragraph_format.space_after = Pt(10)
+                ch_p.paragraph_format.keep_with_next = True
+                _set_paragraph_outline(ch_p, 0)
+                cursor = ch_p
+            else:
+                template_ch = anchors.get("chapitre_3") or anchors.get("chapitre_2") or anchors.get("chapitre_1")
+                if template_ch is not None:
+                    from copy import deepcopy
+
+                    cloned_el = deepcopy(template_ch._p)
+                    last_chapter_cursor._p.addnext(cloned_el)
+                    ch_p = doc.paragraphs[0].__class__(cloned_el, last_chapter_cursor._parent)
+                    ch_p.paragraph_format.page_break_before = True
+                    _set_anchor_box_text(ch_p, ch_toc_label.upper(), font_family=banner_font)
+                    _center_grand_chapter_box(ch_p, fmt)
+                else:
+                    ch_p = insert_after(
+                        last_chapter_cursor,
+                        ch_toc_label.upper(),
+                        bold=True,
+                        size_pt=16,
+                        align_override=WD_ALIGN_PARAGRAPH.CENTER,
+                    )
+                    ch_p.paragraph_format.page_break_before = True
+                _set_paragraph_outline(ch_p, 0, invisible_toc_label=ch_toc_label)
+                cursor = insert_page_break_after(ch_p)
         for spec in specs:
             sec_state = project.sections.get(spec.id)
             skip_sec_h2 = bool(
@@ -3662,15 +3698,19 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
             cursor = render_custom_diagrams(sec_state, cursor, section_paras, anchor_tails=sec_anchor_tails)
         last_chapter_cursor = cursor
 
-    # Vancouver References (grand title alone on its page -> content starts next page)
+    # Vancouver References (grand title alone on its page for FMSB; inline heading for FMSP Douala)
     if "references" in anchors:
         ref_ch_label = custom_ch_titles.get("references") or chap_titles["references"]
-        _set_paragraph_outline(
-            anchors["references"],
-            0,
-            invisible_toc_label=ref_ch_label,
-        )
-        cursor = insert_page_break_after(anchors["references"])
+        if is_fmsp_douala:
+            _convert_anchor_to_inline_chapter_heading(anchors["references"], ref_ch_label)
+            cursor = anchors["references"]
+        else:
+            _set_paragraph_outline(
+                anchors["references"],
+                0,
+                invisible_toc_label=ref_ch_label,
+            )
+            cursor = insert_page_break_after(anchors["references"])
         has_iv_prefix = bool(re.search(r"\b(?:chapitre|chapter)\s+iv\b", ref_ch_label, re.IGNORECASE))
         ref_heading = (
             ("IV. Bibliography (Vancouver Style)" if has_iv_prefix else "Bibliography (Vancouver Style)")
@@ -3734,14 +3774,19 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
             insert_after(cursor, empty_ref_msg, italic=True, align_override=WD_ALIGN_PARAGRAPH.LEFT)
         cursor = render_custom_tables(ref_sec, cursor, ref_paras)
 
-    # FMSB Annexes Pack (grand title alone on its page; each Annexe starts on a new page)
+    # FMSB Annexes Pack (grand title alone on its page for FMSB; inline heading for FMSP Douala)
     if "annexes" in anchors:
-        _set_paragraph_outline(
-            anchors["annexes"],
-            0,
-            invisible_toc_label=custom_ch_titles.get("annexes") or chap_titles["annexes"],
-        )
-        cursor = insert_page_break_after(anchors["annexes"])
+        ann_ch_label = custom_ch_titles.get("annexes") or chap_titles["annexes"]
+        if is_fmsp_douala:
+            _convert_anchor_to_inline_chapter_heading(anchors["annexes"], ann_ch_label)
+            cursor = anchors["annexes"]
+        else:
+            _set_paragraph_outline(
+                anchors["annexes"],
+                0,
+                invisible_toc_label=ann_ch_label,
+            )
+            cursor = insert_page_break_after(anchors["annexes"])
         ann_sec = project.sections.get("annexes")
         annexes = build_annexes_pack(project)
         left_prefixes = (

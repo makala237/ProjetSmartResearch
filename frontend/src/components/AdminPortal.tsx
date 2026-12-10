@@ -193,6 +193,7 @@ export function AdminPortal({
   const [newAmountFcfa, setNewAmountFcfa] = useState<string>("");
   const [newPaymentRef, setNewPaymentRef] = useState("");
   const [newStudyType, setNewStudyType] = useState("Étude transversale analytique");
+  const [newDocumentStyle, setNewDocumentStyle] = useState<"fmsb_yaounde" | "fmsp_douala">("fmsb_yaounde");
   const [newCover, setNewCover] = useState<CoverMetadata>(() =>
     createDefaultCoverMetadata()
   );
@@ -558,6 +559,7 @@ export function AdminPortal({
         study_type: isStudent
           ? newStudyType.trim() || "Étude transversale analytique"
           : undefined,
+        document_style: isStudent ? newDocumentStyle : undefined,
         cover: finalCover,
         initial_protocol_title: isStudent
           ? finalCover?.title.trim() || undefined
@@ -609,6 +611,7 @@ export function AdminPortal({
       setNewPhone("");
       setNewPaymentRef("");
       setNewStudyType("Étude transversale analytique");
+      setNewDocumentStyle("fmsb_yaounde");
       setNewCover(createDefaultCoverMetadata());
       setNewCoDirDraft(emptySupervisor());
       setStagedUniLogo(null);
@@ -1559,6 +1562,25 @@ export function AdminPortal({
                         onChange={(e) => setNewStudyType(e.target.value)}
                         className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
                       />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600">
+                        Style de mise en page du protocole
+                      </label>
+                      <select
+                        value={newDocumentStyle}
+                        onChange={(e) =>
+                          setNewDocumentStyle(e.target.value as "fmsb_yaounde" | "fmsp_douala")
+                        }
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                      >
+                        <option value="fmsb_yaounde">
+                          FMSB Yaoundé I (Défaut — double filet bordeaux, chapitres encadrés)
+                        </option>
+                        <option value="fmsp_douala">
+                          FMSP Douala (Filet simple coloré, cartouche titre ombré, chapitres en ligne)
+                        </option>
+                      </select>
                     </div>
                   </>
                 )}

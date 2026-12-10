@@ -857,6 +857,102 @@ export function Module2Editor({
 
             <div className="space-y-2 border-t border-slate-200 pt-3">
               <div className="text-xs font-semibold text-slate-700">
+                {lang === "en" ? "Protocol Style Preset" : "Style de mise en page du protocole"}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFmt({
+                      ...fmt,
+                      document_style: "fmsb_yaounde",
+                      cover_border_style: "double",
+                      chapter_box_style: "rounded",
+                      box_corner_radius_pct: 18,
+                      border_color: "#6C2826",
+                      cover_title_fill_color: "",
+                      page_numbering: "bottom-center",
+                    })
+                  }
+                  className={`rounded-lg border px-2.5 py-2 text-left text-[11px] transition ${
+                    (fmt.document_style ?? "fmsb_yaounde") === "fmsb_yaounde"
+                      ? "border-[#6C2826] bg-[#6C2826]/10 font-semibold text-[#6C2826]"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  <div>{lang === "en" ? "FMSB Yaoundé (Default)" : "FMSB Yaoundé (Défaut)"}</div>
+                  <div className="mt-0.5 text-[10px] font-normal text-slate-500">
+                    {lang === "en" ? "Double frame, boxed chapters" : "Double filet, chapitres encadrés"}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFmt({
+                      ...fmt,
+                      document_style: "fmsp_douala",
+                      cover_border_style: "single",
+                      chapter_box_style: "square",
+                      box_corner_radius_pct: 0,
+                      border_color:
+                        fmt.document_style === "fmsp_douala" && fmt.border_color
+                          ? fmt.border_color
+                          : "#2B78B8",
+                      cover_title_fill_color:
+                        fmt.document_style === "fmsp_douala" && fmt.cover_title_fill_color
+                          ? fmt.cover_title_fill_color
+                          : "#92CDDC",
+                      page_numbering: "bottom-right",
+                    })
+                  }
+                  className={`rounded-lg border px-2.5 py-2 text-left text-[11px] transition ${
+                    fmt.document_style === "fmsp_douala"
+                      ? "border-sky-600 bg-sky-50 font-semibold text-sky-800"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  <div>FMSP Douala</div>
+                  <div className="mt-0.5 text-[10px] font-normal text-slate-500">
+                    {lang === "en" ? "Shaded title box, inline chapters" : "Cartouche titre ombré, chapitres en ligne"}
+                  </div>
+                </button>
+              </div>
+              {fmt.document_style === "fmsp_douala" && (
+                <div className="rounded-lg border border-sky-200 bg-sky-50/60 p-2">
+                  <div className="mb-1.5 text-[10px] font-semibold text-sky-900">
+                    {lang === "en" ? "FMSP Douala Degree Color Preset" : "Couleur couverture selon le diplôme (FMSP Douala)"}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { label: "PhD (Bleu clair)", border: "#2B78B8", fill: "#92CDDC" },
+                      { label: "Médecine (Blanc)", border: "#1E293B", fill: "#FFFFFF" },
+                      { label: "Pharmacie (Vert clair)", border: "#70AD47", fill: "#92D050" },
+                      { label: "Master 2 (Pastel)", border: "#C4BD5E", fill: "#DDD96A" },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() =>
+                          setFmt({
+                            ...fmt,
+                            border_color: preset.border,
+                            cover_title_fill_color: preset.fill,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[10px] font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        <span
+                          className="h-2.5 w-2.5 rounded-sm border border-slate-400"
+                          style={{ backgroundColor: preset.fill }}
+                        />
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="text-xs font-semibold text-slate-700">
                 {lang === "en" ? "Template Frames & Border Styles" : "Style des cadres & bordures du template"}
               </div>
               <div className="grid grid-cols-2 gap-2.5">
@@ -1798,19 +1894,39 @@ export function Module2Editor({
                       </>
                     );
                   })()}
+                  {fmt.document_style === "fmsp_douala" && (
+                    <div className="mb-2 mt-3 text-sm font-bold underline text-slate-900">
+                      {lang === "en" ? "Research Protocol" : "Protocole de Recherche"}
+                    </div>
+                  )}
                   <div
                     className={`${
-                      (fmt.cover_department_layout ?? "header_columns") === "above_title"
+                      fmt.document_style === "fmsp_douala"
+                        ? "mb-5 mt-2"
+                        : (fmt.cover_department_layout ?? "header_columns") === "above_title"
                         ? "mt-2 mb-6"
                         : "my-6"
                     } px-4 py-5 font-bold text-slate-900`}
                     style={{
-                      fontSize: "18pt",
+                      fontSize: fmt.document_style === "fmsp_douala" ? "15pt" : "18pt",
                       lineHeight: 1.3,
-                      borderWidth: `${fmt.box_border_width_pt ?? 2.5}px`,
-                      borderStyle: "solid",
-                      borderColor: fmt.border_color ?? "#6C2826",
-                      borderRadius: `${fmt.box_corner_radius_pct ?? 18}px`,
+                      borderWidth:
+                        fmt.document_style === "fmsp_douala"
+                          ? "4px"
+                          : `${fmt.box_border_width_pt ?? 2.5}px`,
+                      borderStyle: fmt.document_style === "fmsp_douala" ? "double" : "solid",
+                      borderColor:
+                        fmt.document_style === "fmsp_douala"
+                          ? "#000000"
+                          : fmt.border_color ?? "#6C2826",
+                      backgroundColor:
+                        fmt.document_style === "fmsp_douala"
+                          ? fmt.cover_title_fill_color || "#92CDDC"
+                          : "transparent",
+                      borderRadius:
+                        fmt.document_style === "fmsp_douala"
+                          ? "0px"
+                          : `${fmt.box_corner_radius_pct ?? 18}px`,
                     }}
                   >
                     {project.cover.title || project.name}

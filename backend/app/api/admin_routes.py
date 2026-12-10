@@ -581,10 +581,31 @@ def admin_create_user(
                 owner_full_name=cov.author_name or user.full_name,
                 owner_matricule=cov.matricule or user.matricule,
             )
+            req_doc_style = (payload.document_style or "fmsb_yaounde").strip().lower()
+            if req_doc_style == "fmsp_douala":
+                created_proj.formatting.document_style = "fmsp_douala"
+                created_proj.formatting.cover_border_style = "single"
+                created_proj.formatting.chapter_box_style = "square"
+                created_proj.formatting.box_corner_radius_pct = 0
+                created_proj.formatting.page_numbering = "bottom-right"
+                deg_low = (cov.degree_label or "").lower()
+                if "pharmac" in deg_low:
+                    created_proj.formatting.border_color = "#70AD47"
+                    created_proj.formatting.cover_title_fill_color = "#92D050"
+                elif "master" in deg_low:
+                    created_proj.formatting.border_color = "#C4BD5E"
+                    created_proj.formatting.cover_title_fill_color = "#DDD96A"
+                elif "phd" in deg_low:
+                    created_proj.formatting.border_color = "#2B78B8"
+                    created_proj.formatting.cover_title_fill_color = "#92CDDC"
+                else:
+                    # Médecine / default FMSP Douala
+                    created_proj.formatting.border_color = "#2B78B8"
+                    created_proj.formatting.cover_title_fill_color = "#92CDDC"
             if "cover_page" in created_proj.sections:
                 created_proj.sections["cover_page"].status = StepStatus.VALIDATED
                 created_proj.sections["cover_page"].content_markdown = cov.title.strip()
-                created_proj = project_storage.save(created_proj)
+            created_proj = project_storage.save(created_proj)
             update_section_working_memory(created_proj, "cover_page")
             created_pid = created_proj.project_id
 
