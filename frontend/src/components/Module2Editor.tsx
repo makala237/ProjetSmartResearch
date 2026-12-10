@@ -949,6 +949,32 @@ export function Module2Editor({
                       </button>
                     ))}
                   </div>
+                  <div className="mt-2 flex items-center justify-between gap-2 border-t border-sky-200/80 pt-2">
+                    <label className="text-[10px] font-medium text-sky-900">
+                      {lang === "en"
+                        ? "2nd bottom line thickness (pt)"
+                        : "Épaisseur 2e ligne sous titre (pt)"}
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={4}
+                        step={0.25}
+                        value={fmt.cover_title_underline_width_pt ?? 1.0}
+                        onChange={(e) =>
+                          setFmt({
+                            ...fmt,
+                            cover_title_underline_width_pt: Number(e.target.value),
+                          })
+                        }
+                        className="w-20 accent-sky-700"
+                      />
+                      <span className="w-10 text-right text-[10px] font-semibold text-sky-900">
+                        {(fmt.cover_title_underline_width_pt ?? 1.0).toFixed(2)} pt
+                      </span>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -1932,7 +1958,15 @@ export function Module2Editor({
                     {project.cover.title || project.name}
                   </div>
                   {fmt.document_style === "fmsp_douala" && (
-                    <div className="mb-5 mt-[3px] h-[1px] w-full bg-black" />
+                    <div
+                      className="mb-5 mt-[2px] w-full bg-black"
+                      style={{
+                        height: `${Math.max(
+                          1,
+                          Math.round((fmt.cover_title_underline_width_pt ?? 1.0) * 1.33)
+                        )}px`,
+                      }}
+                    />
                   )}
                   <div className="text-xs">
                     {t("m2.cover_protocol_of", {

@@ -237,6 +237,7 @@ export interface FormattingRules {
   page_numbering: string;
   document_style?: "fmsb_yaounde" | "fmsp_douala";
   cover_title_fill_color?: string;
+  cover_title_underline_width_pt?: number;
   chapter_box_style?: "rounded" | "square" | "minimal";
   cover_border_style?: "double" | "single" | "none";
   border_color?: string;

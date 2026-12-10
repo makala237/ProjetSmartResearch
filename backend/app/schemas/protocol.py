@@ -282,6 +282,7 @@ class FormattingRules(BaseModel):
     page_numbering: str = "bottom-center"
     document_style: str = "fmsb_yaounde"  # "fmsb_yaounde" | "fmsp_douala"
     cover_title_fill_color: str = ""  # Optional shaded fill inside cover title box (e.g. "#92CDDC" for FMSP Douala)
+    cover_title_underline_width_pt: float = 1.0  # Thickness (pt) of the detached 2nd line under FMSP Douala title box
     chapter_box_style: str = "rounded"  # "square" | "rounded" | "minimal"
     cover_border_style: str = "double"  # "double" | "single" | "none"
     cover_department_layout: str = "header_columns"  # "header_columns" | "above_title"
@@ -311,6 +312,9 @@ class FormattingRules(BaseModel):
             self.cover_title_fill_color = raw_fill.upper()
         else:
             self.cover_title_fill_color = ""
+        self.cover_title_underline_width_pt = max(
+            0.25, min(6.0, float(self.cover_title_underline_width_pt or 1.0))
+        )
         self.box_border_width_pt = max(0.75, min(8.0, float(self.box_border_width_pt or 2.5)))
         self.header_footer_rule_width_pt = max(
             0.25, min(6.0, float(self.header_footer_rule_width_pt or 0.5))

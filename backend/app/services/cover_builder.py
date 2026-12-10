@@ -645,36 +645,36 @@ def build_fmsp_douala_cover_page(
         space_after=10,
     )
 
-    # 3. Sharp rectangular shaded Title Box (double black border + degree/style fill color)
+    # 3. Sharp rectangular shaded Title Box + exact 2.5pt detached bottom accent line (2-row table)
     title_text = (cover.title or project.name or "TITRE DU PROTOCOLE DE RECHERCHE").strip()
     title_pt = 15 if len(title_text) <= 130 else (14 if len(title_text) <= 190 else 13)
     raw_fill = (getattr(fmt, "cover_title_fill_color", "") or "").strip().lstrip("#").upper()
     fill_hex = raw_fill if len(raw_fill) == 6 else "92CDDC"
+    underline_pt = max(0.25, min(6.0, float(getattr(fmt, "cover_title_underline_width_pt", 1.0) or 1.0)))
+    underline_sz = max(2, min(48, int(round(underline_pt * 8))))
 
-    title_tbl = doc.add_table(rows=1, cols=1)
+    title_tbl = doc.add_table(rows=2, cols=1)
     title_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
     title_tbl.autofit = False
-    tblPr = title_tbl._tbl.tblPr
-    for existing in list(tblPr.findall(qn("w:tblBorders"))):
-        tblPr.remove(existing)
-    tblPr.append(
-        parse_xml(
-            f'<w:tblBorders {nsdecls("w")}>'
-            '<w:top w:val="single" w:sz="16" w:space="0" w:color="000000"/>'
-            '<w:left w:val="single" w:sz="16" w:space="0" w:color="000000"/>'
-            '<w:bottom w:val="single" w:sz="16" w:space="0" w:color="000000"/>'
-            '<w:right w:val="single" w:sz="16" w:space="0" w:color="000000"/>'
-            '<w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
-            '<w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
-            "</w:tblBorders>"
-        )
-    )
+    _clear_table_borders(title_tbl)
+
+    # Row 0: Closed thick single black border around shaded title cell
     t_cell = title_tbl.cell(0, 0)
     t_cell.width = Cm(usable_width_cm)
     _set_cell_width_dxa(t_cell, usable_width_cm)
     _set_cell_margins(t_cell, top_dxa=180, bottom_dxa=180, left_dxa=200, right_dxa=200)
     t_cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
     t_tcPr = t_cell._tc.get_or_add_tcPr()
+    t_tcPr.append(
+        parse_xml(
+            f'<w:tcBorders {nsdecls("w")}>'
+            '<w:top w:val="single" w:sz="16" w:space="0" w:color="000000"/>'
+            '<w:left w:val="single" w:sz="16" w:space="0" w:color="000000"/>'
+            '<w:bottom w:val="single" w:sz="16" w:space="0" w:color="000000"/>'
+            '<w:right w:val="single" w:sz="16" w:space="0" w:color="000000"/>'
+            "</w:tcBorders>"
+        )
+    )
     t_tcPr.append(parse_xml(f'<w:shd {nsdecls("w")} w:val="clear" w:color="auto" w:fill="{fill_hex}"/>'))
     tp = t_cell.paragraphs[0]
     tp.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -683,26 +683,33 @@ def build_fmsp_douala_cover_page(
     tp.paragraph_format.line_spacing = 1.2
     tr = tp.add_run(title_text)
     _apply_cover_run_font(tr, font_family, size_pt=title_pt, bold=True)
-    toc_el.addprevious(title_tbl._tbl)
 
-    # Separate thinner horizontal line detached just below the closed title box (exact FMSP Douala accent)
-    p_rule_el = OxmlElement("w:p")
-    toc_el.addprevious(p_rule_el)
-    p_rule = doc.paragraphs[0].__class__(p_rule_el, toc_anchor_p._parent)
-    p_rule.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_rule.paragraph_format.space_before = Pt(2)
-    p_rule.paragraph_format.space_after = Pt(10)
-    p_rule.paragraph_format.line_spacing = 1.0
-    p_rule_pPr = p_rule._p.get_or_add_pPr()
-    p_rule_pPr.append(
+    # Row 1: Exact 2.5pt gap row with NO side borders and configurable bottom line thickness
+    r1_trPr = title_tbl.rows[1]._tr.get_or_add_trPr()
+    r1_trPr.append(parse_xml(f'<w:trHeight {nsdecls("w")} w:val="50" w:hRule="exact"/>'))
+    u_cell = title_tbl.cell(1, 0)
+    u_cell.width = Cm(usable_width_cm)
+    _set_cell_width_dxa(u_cell, usable_width_cm)
+    _set_cell_margins(u_cell, top_dxa=0, bottom_dxa=0, left_dxa=0, right_dxa=0)
+    u_tcPr = u_cell._tc.get_or_add_tcPr()
+    u_tcPr.append(
         parse_xml(
-            f'<w:pBdr {nsdecls("w")}>'
-            '<w:bottom w:val="single" w:sz="6" w:space="0" w:color="000000"/>'
-            "</w:pBdr>"
+            f'<w:tcBorders {nsdecls("w")}>'
+            '<w:top w:val="single" w:sz="16" w:space="0" w:color="000000"/>'
+            '<w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+            f'<w:bottom w:val="single" w:sz="{underline_sz}" w:space="0" w:color="000000"/>'
+            '<w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+            "</w:tcBorders>"
         )
     )
-    r_rule = p_rule.add_run("")
-    r_rule.font.size = Pt(2)
+    up = u_cell.paragraphs[0]
+    up.paragraph_format.space_before = Pt(0)
+    up.paragraph_format.space_after = Pt(0)
+    up.paragraph_format.line_spacing = Pt(1)
+    ur = up.add_run("")
+    ur.font.size = Pt(1)
+
+    toc_el.addprevious(title_tbl._tbl)
 
     # 4. Degree & Option block
     degree = (cover.degree_label or ("Doctor of Medicine" if lang == "en" else "Doctorat d'État de Docteur en Médecine")).strip()
