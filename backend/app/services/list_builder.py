@@ -832,6 +832,15 @@ def extract_project_tables_and_figures_entries(
                 continue
             seen_tbl_titles.add(dedup_k)
             num = len(table_entries) + 1
+            use_roman_tbl = (
+                (getattr(project.formatting, "table_numbering_style", "arabic") or "arabic").strip().lower() == "roman"
+            )
+            if use_roman_tbl:
+                from app.services.page_layout_engine import int_to_roman as _int_to_roman_list
+
+                num_str = _int_to_roman_list(num).upper()
+            else:
+                num_str = str(num)
             pg_lbl = (
                 block_start_page.get(blk.block_id)
                 or plan.table_page_map.get(blk.title)
@@ -843,7 +852,7 @@ def extract_project_tables_and_figures_entries(
                     seq_label=tbl_seq,
                     number=num,
                     title=raw_title,
-                    display_label=f"{tbl_seq} {num} : {raw_title}",
+                    display_label=f"{tbl_seq} {num_str} : {raw_title}",
                     page_label=pg_lbl,
                     section_id=blk.section_id,
                 )

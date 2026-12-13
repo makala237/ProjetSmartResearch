@@ -1029,7 +1029,17 @@ def _insert_caption_with_seq(
     r_prefix = p_obj.add_run(f"{seq_label} ")
     _apply_run_font(r_prefix, fmt, size_pt=size_pt, bold=bold, italic=italic)
 
-    _insert_field(p_obj, f"SEQ {seq_label} \\* ARABIC", cached_text=str(num_val))
+    use_roman_tbl = (
+        seq_label.lower() in ("tableau", "table")
+        and (getattr(fmt, "table_numbering_style", "arabic") or "arabic").strip().lower() == "roman"
+    )
+    if use_roman_tbl:
+        from app.services.page_layout_engine import int_to_roman as _int_to_roman_tbl
+
+        roman_lbl = _int_to_roman_tbl(num_val).upper()
+        _insert_field(p_obj, f"SEQ {seq_label} \\* ROMAN", cached_text=roman_lbl)
+    else:
+        _insert_field(p_obj, f"SEQ {seq_label} \\* ARABIC", cached_text=str(num_val))
     _apply_run_font(p_obj.runs[-1], fmt, size_pt=size_pt, bold=bold, italic=italic)
 
     clean_title = clean_caption_title(title_text or "", seq_label) or (title_text or "")

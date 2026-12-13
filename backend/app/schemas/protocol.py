@@ -280,6 +280,7 @@ class FormattingRules(BaseModel):
     auto_abbreviations_table: bool = True
     citation_style: str = "Vancouver"
     page_numbering: str = "bottom-center"
+    table_numbering_style: str = "arabic"  # "arabic" (Tableau 1) | "roman" (Tableau I, II, III)
     document_style: str = "fmsb_yaounde"  # "fmsb_yaounde" | "fmsp_douala"
     cover_title_fill_color: str = ""  # Optional shaded fill inside cover title box (e.g. "#92CDDC" for FMSP Douala)
     cover_title_underline_width_pt: float = 1.0  # Thickness (pt) of the detached 2nd line under FMSP Douala title box
@@ -307,6 +308,8 @@ class FormattingRules(BaseModel):
         if raw_doc_style not in {"fmsb_yaounde", "fmsp_douala"}:
             raw_doc_style = "fmsb_yaounde"
         self.document_style = raw_doc_style
+        raw_tbl_num = (self.table_numbering_style or "arabic").strip().lower()
+        self.table_numbering_style = "roman" if raw_tbl_num == "roman" else "arabic"
         raw_fill = (self.cover_title_fill_color or "").strip()
         if raw_fill and re.fullmatch(r"#[0-9A-Fa-f]{6}", raw_fill):
             self.cover_title_fill_color = raw_fill.upper()
