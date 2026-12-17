@@ -1407,44 +1407,28 @@ export default function App() {
                 {lang === "en" ? (
                   <>
                     <strong>License reminder:</strong> Your access ({modNames}) expires{" "}
-                    <strong>{whenText}</strong> (on <strong>{formattedDate}</strong>).
+                    <strong>{whenText}</strong> (on <strong>{formattedDate}</strong>). Please contact the administrator to renew.
                   </>
                 ) : (
                   <>
                     <strong>Rappel de licence :</strong> Votre accès ({modNames}) expire{" "}
-                    <strong>{whenText}</strong> (le <strong>{formattedDate}</strong>).
+                    <strong>{whenText}</strong> (le <strong>{formattedDate}</strong>). Veuillez contacter l&apos;administration pour la renouveler.
                   </>
                 )}
               </span>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setSupportInitialRequestId(null);
-                  setShowSupportModal(true);
-                }}
-                className={`rounded-lg px-3 py-1 text-[11px] font-bold text-white transition ${
-                  isUrgent
-                    ? "bg-rose-600 hover:bg-rose-700"
-                    : "bg-amber-600 hover:bg-amber-700"
-                }`}
-              >
-                {lang === "en" ? "Renew / Contact" : "Renouveler / Contacter"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setLicenseBannerDismissed(true)}
-                aria-label={lang === "en" ? "Dismiss reminder" : "Masquer le rappel"}
-                className={`rounded-lg p-1 transition ${
-                  isUrgent
-                    ? "text-rose-700 hover:bg-rose-100"
-                    : "text-amber-700 hover:bg-amber-100"
-                }`}
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setLicenseBannerDismissed(true)}
+              aria-label={lang === "en" ? "Dismiss reminder" : "Masquer le rappel"}
+              className={`rounded-lg p-1 transition ${
+                isUrgent
+                  ? "text-rose-700 hover:bg-rose-100"
+                  : "text-amber-700 hover:bg-amber-100"
+              }`}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         );
       })()}
