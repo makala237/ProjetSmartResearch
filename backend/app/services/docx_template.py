@@ -3149,11 +3149,27 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
                     rules=fmt,
                     min_font_pt=12.0,
                 )
+                target_w_cm = float(fig_sz["width_cm"])
+                try:
+                    from PIL import Image as _PILImage
+
+                    with _PILImage.open(png_path) as _dim:
+                        dw, dh = _dim.size
+                    d_aspect = dh / max(dw, 1)
+                    margin_cm = max(1.5, float(fmt.margin_cm or 2.5))
+                    # Reserve >= 4.0 cm so diagram + multi-line caption always stay locked on the same page
+                    max_diag_h_cm = min(17.5, max(12.0, 29.7 - 2.0 * margin_cm - 4.0))
+                    if target_w_cm * d_aspect > max_diag_h_cm:
+                        target_w_cm = round(max(6.5, max_diag_h_cm / d_aspect), 2)
+                except Exception:
+                    pass
                 p_dg = insert_after(c_dg, "", align_override=WD_ALIGN_PARAGRAPH.CENTER)
+                p_dg.paragraph_format.space_before = Pt(6)
+                p_dg.paragraph_format.space_after = Pt(3)
                 p_dg.paragraph_format.keep_with_next = True
                 p_dg.paragraph_format.keep_together = True
                 run_dg = p_dg.add_run()
-                run_dg.add_picture(str(png_path), width=Cm(float(fig_sz["width_cm"])))
+                run_dg.add_picture(str(png_path), width=Cm(target_w_cm))
                 c_dg = p_dg
             except Exception:
                 diag_fallback = (
