@@ -299,6 +299,13 @@ def restore_image_from_blob(project_id: str, img: ImageAsset) -> Optional[Path]:
             if blob.download_to_path(key, dest) and dest.exists() and dest.stat().st_size > 500:
                 img.local_path = str(dest)
                 return dest
+        # Fallback: if an explicit blob_key was stored on the ImageAsset, try restoring from it directly
+        explicit_bk = (getattr(img, "blob_key", None) or "").strip()
+        if explicit_bk:
+            dest = upload_dir / (Path(explicit_bk).name or f"{aid or 'figure'}.png")
+            if blob.download_to_path(explicit_bk, dest) and dest.exists() and dest.stat().st_size > 500:
+                img.local_path = str(dest)
+                return dest
     except Exception as exc:
         logger.warning("GCS restore failed for %s/%s: %s", project_id, getattr(img, "asset_id", ""), exc)
     return None

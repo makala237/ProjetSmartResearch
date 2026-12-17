@@ -1251,11 +1251,19 @@ def _insert_table_after(
 
     hdr_trPr = tbl.rows[0]._tr.get_or_add_trPr()
     hdr_trPr.append(parse_xml(f'<w:cantSplit {nsdecls("w")}/>'))
-    accent_hex = _resolve_accent_hex(fmt)
+    hdr_trPr.append(parse_xml(f'<w:tblHeader {nsdecls("w")}/>'))
     for ci, h_txt in enumerate(safe_headers):
         cell = tbl.rows[0].cells[ci]
         _set_cell_w_dxa(cell, col_widths_dxa[ci])
-        _set_cell_shading(cell, accent_hex)
+        # Classic Microsoft Word academic table header: no colored background fill, bold black text, crisp bottom rule
+        tcPr = cell._tc.get_or_add_tcPr()
+        tcPr.append(
+            parse_xml(
+                f'<w:tcBorders {nsdecls("w")}>'
+                '<w:bottom w:val="single" w:sz="10" w:space="0" w:color="000000"/>'
+                '</w:tcBorders>'
+            )
+        )
         if use_compact:
             _set_cell_margins(cell, top=24, bottom=24, left=65, right=65)
         p = cell.paragraphs[0]
@@ -1265,7 +1273,7 @@ def _insert_table_after(
         p.paragraph_format.line_spacing = 1.0 if use_compact else 1.15
         p.paragraph_format.keep_with_next = True
         run = p.add_run(h_txt)
-        _apply_run_font(run, fmt, size_pt=hdr_size_pt, bold=True, color_rgb=RGBColor(255, 255, 255))
+        _apply_run_font(run, fmt, size_pt=hdr_size_pt, bold=True, color_rgb=RGBColor(0, 0, 0))
 
     # Data rows
     for ri, row_vals in enumerate(rows):
@@ -2242,14 +2250,21 @@ def _render_structured_form_in_docx(
         for ci, h_txt in enumerate(hdr_lbls):
             cell = chk_tbl.rows[0].cells[ci]
             cell.width = col_ws[ci]
-            _set_cell_shading(cell, accent_hex)
+            tcPr = cell._tc.get_or_add_tcPr()
+            tcPr.append(
+                parse_xml(
+                    f'<w:tcBorders {nsdecls("w")}>'
+                    '<w:bottom w:val="single" w:sz="10" w:space="0" w:color="000000"/>'
+                    '</w:tcBorders>'
+                )
+            )
             _set_cell_margins(cell, top=60, bottom=60, left=80, right=80)
             ph = cell.paragraphs[0]
             ph.alignment = WD_ALIGN_PARAGRAPH.LEFT if ci == 0 else WD_ALIGN_PARAGRAPH.CENTER
             ph.paragraph_format.space_before = Pt(0)
             ph.paragraph_format.space_after = Pt(0)
             rh = ph.add_run(h_txt)
-            _apply_run_font(rh, fmt, size_pt=9.5, bold=True, color_rgb=RGBColor(255, 255, 255))
+            _apply_run_font(rh, fmt, size_pt=9.5, bold=True, color_rgb=RGBColor(0, 0, 0))
 
         for r_idx, stmt in enumerate(checklist_items, start=1):
             row_cells = chk_tbl.rows[r_idx].cells
@@ -3574,7 +3589,7 @@ def compile_protocol_docx(project: ProtocolProject, output_path: Path) -> Path:
                     budget_headers,
                     budget_rows,
                     fmt,
-                    colored_cells={(len(budget_rows) - 1, c): "EFE6E6" for c in range(4)},
+                    colored_cells=None,
                     compact=True,
                     keep_with_caption_below=False,
                 )
