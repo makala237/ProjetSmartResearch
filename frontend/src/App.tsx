@@ -6,6 +6,7 @@ import {
   Bell,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   FileUp,
   FolderPlus,
   Globe,
@@ -135,6 +136,7 @@ export default function App() {
   const [unreadAdminAlerts, setUnreadAdminAlerts] = useState(0);
   const [resolvingAlertId, setResolvingAlertId] = useState<string | null>(null);
   const [resolvedNotifications, setResolvedNotifications] = useState<ResolvedErrorNotification[]>([]);
+  const [licenseBannerDismissed, setLicenseBannerDismissed] = useState(false);
   const seenAdminAlertIdsRef = useRef<Set<string>>(new Set());
   const adminAlertsInitializedRef = useRef(false);
 
@@ -1328,6 +1330,124 @@ export default function App() {
           </div>
         )}
       </header>
+
+      {/* Unobtrusive License Expiration Reminder Banner (≤ 7 days remaining, non-admin only) */}
+      {!isAdmin && !licenseBannerDismissed && activeView === "studio" && (() => {
+        const nowMs = Date.now();
+        const modLabels: Record<string, string> = {
+          module1: "Module 1",
+          module2: "Module 2",
+          module3: "Module 3",
+          module4: "Module 4",
+        };
+        const expiring = Object.values(currentUser.entitlements ?? {})
+          .filter((ent) => {
+            if (!ent?.is_active || !ent.expires_at) return false;
+            const expMs = new Date(ent.expires_at).getTime();
+            if (Number.isNaN(expMs) || expMs <= nowMs) return false;
+            const days =
+              typeof ent.days_remaining === "number"
+                ? ent.days_remaining
+                : Math.ceil((expMs - nowMs) / 86_400_000);
+            return days >= 0 && days <= 7;
+          })
+          .sort(
+            (a, b) =>
+              new Date(a.expires_at as string).getTime() -
+              new Date(b.expires_at as string).getTime()
+          );
+
+        if (expiring.length === 0) return null;
+
+        const earliest = expiring[0];
+        const earliestDate = new Date(earliest.expires_at as string);
+        const minDays = Math.max(
+          0,
+          typeof earliest.days_remaining === "number"
+            ? earliest.days_remaining
+            : Math.ceil((earliestDate.getTime() - nowMs) / 86_400_000)
+        );
+        const formattedDate = earliestDate.toLocaleDateString(
+          lang === "en" ? "en-US" : "fr-FR",
+          { day: "numeric", month: "long", year: "numeric" }
+        );
+        const modNames = expiring
+          .map((e) => modLabels[e.module_key] ?? e.module_key)
+          .join(", ");
+        const isUrgent = minDays <= 2;
+        const whenText =
+          lang === "en"
+            ? minDays === 0
+              ? "today"
+              : minDays === 1
+              ? "tomorrow"
+              : `in ${minDays} days`
+            : minDays === 0
+            ? "aujourd'hui"
+            : minDays === 1
+            ? "demain"
+            : `dans ${minDays} jours`;
+
+        return (
+          <div
+            role="status"
+            className={`mx-auto mt-2 flex max-w-[1600px] flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2 text-xs shadow-xs ${
+              isUrgent
+                ? "border-rose-300 bg-rose-50/95 text-rose-950"
+                : "border-amber-300 bg-amber-50/95 text-amber-950"
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Clock
+                className={`h-4 w-4 shrink-0 ${
+                  isUrgent ? "text-rose-600" : "text-amber-600"
+                }`}
+              />
+              <span>
+                {lang === "en" ? (
+                  <>
+                    <strong>License reminder:</strong> Your access ({modNames}) expires{" "}
+                    <strong>{whenText}</strong> (on <strong>{formattedDate}</strong>).
+                  </>
+                ) : (
+                  <>
+                    <strong>Rappel de licence :</strong> Votre accès ({modNames}) expire{" "}
+                    <strong>{whenText}</strong> (le <strong>{formattedDate}</strong>).
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSupportInitialRequestId(null);
+                  setShowSupportModal(true);
+                }}
+                className={`rounded-lg px-3 py-1 text-[11px] font-bold text-white transition ${
+                  isUrgent
+                    ? "bg-rose-600 hover:bg-rose-700"
+                    : "bg-amber-600 hover:bg-amber-700"
+                }`}
+              >
+                {lang === "en" ? "Renew / Contact" : "Renouveler / Contacter"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setLicenseBannerDismissed(true)}
+                aria-label={lang === "en" ? "Dismiss reminder" : "Masquer le rappel"}
+                className={`rounded-lg p-1 transition ${
+                  isUrgent
+                    ? "text-rose-700 hover:bg-rose-100"
+                    : "text-amber-700 hover:bg-amber-100"
+                }`}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Clickable Emerald Notification Banner when Smart Research Team has replied */}
       {unreadSupportReplies.length > 0 && !supportBannerDismissed && activeView === "studio" && (
